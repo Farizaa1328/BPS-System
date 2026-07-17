@@ -1,0 +1,2022 @@
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import api from './api'; // Menggunakan instance axios yang sudah dikonfigurasi
+import { io } from 'socket.io-client'; // Import socket.io-client
+import * as XLSX from 'xlsx'; // Import xlsx untuk membaca file Excel di frontend
+import { 
+  Users, Truck, FileText, ShoppingCart, 
+  ClipboardList, Send, Package, BarChart3, Loader2, LayoutDashboard,
+  Edit, Trash2, Plus, X, Search, Sun, Moon, Printer,
+  Bell, Info, CheckCircle, XCircle, Menu, Settings, LogOut, RotateCcw, FileOutput, Factory, Shield
+} from 'lucide-react';
+import CetakSuratJalan from './CetakSuratJalan';
+import CetakPengiriman from './CetakPengiriman';
+import CetakOperasional from './CetakOperasional';
+import CetakFaktur from './CetakFaktur';
+import CetakPembelian from './CetakPembelian';
+import CetakMemo from './CetakMemo';
+import CetakRekapan from './CetakRekapan';
+import CetakLaporan from './CetakLaporan';
+import Dashboard from './Dashboard';
+import SettingsView from './Settings';
+import UsersManagement from './UsersManagement';
+import PortalSupplier from './PortalSupplier';
+import PortalCustomer from './PortalCustomer';
+import { useNavigate } from 'react-router-dom';
+
+// BPS Logo Small Component (for sidebar)
+const BPSLogoSmall = () => (
+  <svg viewBox="0 0 100 100" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="triangleGradientSmall" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="#4f46e5" />
+        <stop offset="100%" stopColor="#6366f1" />
+      </linearGradient>
+    </defs>
+    <polygon points="50,15 85,80 15,80" fill="url(#triangleGradientSmall)" />
+    <polygon points="50,30 70,70 30,70" fill="#0f172a" opacity="0.3" />
+  </svg>
+);
+
+// Fungsi pembantu untuk memformat waktu relatif dalam Bahasa Indonesia
+const formatRelativeTime = (date) => {
+  if (!date) return '';
+  const now = new Date();
+  const diffInSeconds = Math.floor((now - new Date(date)) / 1000);
+
+  if (diffInSeconds < 10) return 'Baru saja';
+  if (diffInSeconds < 60) return `${diffInSeconds} detik yang lalu`;
+
+  const diffInMinutes = Math.floor(diffInSeconds / 60);
+  if (diffInMinutes < 60) return `${diffInMinutes} menit yang lalu`;
+
+  const diffInHours = Math.floor(diffInMinutes / 60);
+  if (diffInHours < 24) return `${diffInHours} jam yang lalu`;
+
+  const diffInDays = Math.floor(diffInHours / 24);
+  if (diffInDays < 7) return `${diffInDays} hari yang lalu`;
+
+  return new Date(date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+};
+
+const currencyFieldNames = new Set([
+  'harga',
+  'total',
+  'jumlah_bayar',
+  'sisa_tagihan',
+  'masuk',
+  'keluar',
+  'sisa',
+  'total_harga',
+  'jumlah'
+]);
+
+const isCurrencyField = (field) => currencyFieldNames.has(field.name);
+
+const parseCurrencyInput = (value) => String(value || '').replace(/\D/g, '');
+
+const formatRupiahInput = (value) => {
+  if (value === undefined || value === null || value === '') return '';
+
+  const numericValue = Number(value);
+  if (!Number.isNaN(numericValue)) {
+    const prefix = numericValue < 0 ? '-Rp ' : 'Rp ';
+    return `${prefix}${Math.abs(numericValue).toLocaleString('id-ID')}`;
+  }
+
+  const digits = parseCurrencyInput(value);
+  return digits ? `Rp ${Number(digits).toLocaleString('id-ID')}` : '';
+};
+
+function App() {
+  const navigate = useNavigate();
+  const [role, setRole] = useState('user');
+  const [userEmail, setUserEmail] = useState('');
+  const [profilePhoto, setProfilePhoto] = useState(null);
+  const [activeMenu, setActiveMenu] = useState('Dashboard');
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [data, setData] = useState([]);
+  const [selectedItems, setSelectedItems] = useState([]);
+  const [isSelectionMode, setIsSelectionMode] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [showModal, setShowModal] = useState(false);
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [reportMonth, setReportMonth] = useState('Semua');
+  const [reportYear, setReportYear] = useState(new Date().getFullYear().toString());
+  const [formData, setFormData] = useState({});
+  const [formErrors, setFormErrors] = useState({});
+  const [editId, setEditId] = useState(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [monthFilter, setMonthFilter] = useState('');
+  const [sortConfig, setSortConfig] = useState({ field: '', direction: 'asc' });
+  const [notifications, setNotifications] = useState(() => {
+    const saved = localStorage.getItem('notifications');
+    return saved ? JSON.parse(saved) : [];
+  });
+  const [toastNotifications, setToastNotifications] = useState([]);
+  const [showNotificationDropdown, setShowNotificationDropdown] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  // States for Upload Excel
+  const [uploadFile, setUploadFile] = useState(null);
+  const [uploadType, setUploadType] = useState('pembelian_bahan');
+  const [uploading, setUploading] = useState(false);
+  const [uploadResult, setUploadResult] = useState(null);
+  const [previewData, setPreviewData] = useState(null);
+  const [previewHeaders, setPreviewHeaders] = useState([]);
+
+  const printComponentRef = useRef();
+  const pengirimanComponentRef = useRef();
+  const operasionalComponentRef = useRef();
+  const fakturComponentRef = useRef();
+  const pembelianComponentRef = useRef();
+  const memoComponentRef = useRef();
+  const rekapanComponentRef = useRef();
+  const reportComponentRef = useRef();
+
+  useEffect(() => {
+    const token = localStorage.getItem('token');
+    if (token) {
+      try {
+        const base64Url = token.split('.')[1];
+        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+        const jsonPayload = decodeURIComponent(atob(base64).split('').map(function(c) {
+            return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+        }).join(''));
+        const decoded = JSON.parse(jsonPayload);
+        setRole(decoded.role || 'user');
+        setUserEmail(decoded.email || 'User');
+        setProfilePhoto(decoded.profilePhoto || null);
+        localStorage.setItem('userEmail', decoded.email || 'User');
+        localStorage.setItem('profilePhoto', decoded.profilePhoto || '');
+      } catch (e) {
+        console.error('Invalid token format');
+        setRole('user');
+      }
+    }
+  }, []);
+
+  const handlePrint = (item) => {
+    if (printComponentRef.current) {
+      printComponentRef.current.downloadPDF(item);
+    }
+  };
+
+  const handlePrintPengiriman = (item) => {
+    if (pengirimanComponentRef.current) {
+      pengirimanComponentRef.current.downloadPDF(item);
+    }
+  };
+
+  const handlePrintOperasional = (item) => {
+    if (operasionalComponentRef.current) {
+      operasionalComponentRef.current.downloadPDF(item);
+    }
+  };
+
+  const handlePrintFaktur = (item) => {
+    if (fakturComponentRef.current) {
+      fakturComponentRef.current.downloadPDF(item);
+    }
+  };
+
+  const handlePrintPembelian = (item) => {
+    if (pembelianComponentRef.current) {
+      pembelianComponentRef.current.downloadPDF(item);
+    }
+  };
+
+  const handlePrintMemo = (item) => {
+    if (memoComponentRef.current) {
+      memoComponentRef.current.downloadPDF(item);
+    }
+  };
+
+  const handlePrintRekapan = (item) => {
+    if (rekapanComponentRef.current) {
+      rekapanComponentRef.current.downloadPDF(item);
+    }
+  };
+
+  const handleGenerateReport = () => {
+    let filteredData = [...data];
+    const monthNames = ['', 'JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI', 'JULI', 'AGUSTUS', 'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DESEMBER'];
+    
+    if (reportMonth !== 'Semua') {
+      const monthIndex = monthNames.indexOf(reportMonth);
+      filteredData = filteredData.filter(item => {
+        // Jika ada field 'bulan' spesifik
+        if (item.bulan) {
+          return item.bulan.toUpperCase() === reportMonth.toUpperCase();
+        }
+        // Cek field tanggal
+        const dateStr = item.tanggal || item.tanggal_terbit || item.tanggal_memo || item.tanggal_kirim || item.tanggal_bayar;
+        if (dateStr) {
+          const itemDate = new Date(dateStr);
+          return itemDate.getMonth() + 1 === monthIndex;
+        }
+        return true; // Jika tidak ada tanggal, abaikan filter bulan
+      });
+    }
+
+    if (reportYear && reportYear.trim() !== '') {
+      filteredData = filteredData.filter(item => {
+        const dateStr = item.tanggal || item.tanggal_terbit || item.tanggal_memo || item.tanggal_kirim || item.tanggal_bayar;
+        if (dateStr) {
+           const itemDate = new Date(dateStr);
+           return itemDate.getFullYear().toString() === reportYear.trim();
+        }
+        return true;
+      });
+    }
+
+    if (filteredData.length === 0) {
+      addToast({ module: 'Laporan', action: 'delete', message: 'Tidak ada data untuk periode tersebut.' });
+      return;
+    }
+
+    const periodStr = reportMonth === 'Semua' ? `Tahun ${reportYear}` : `Bulan ${reportMonth} ${reportYear}`;
+    
+    if (reportComponentRef.current) {
+      reportComponentRef.current.downloadPDF({
+        data: filteredData,
+        menu: activeMenu,
+        fields: getFormFields(activeMenu),
+        period: periodStr
+      });
+    }
+    setShowReportModal(false);
+  };
+
+  // Theme state: default to light, or read from localStorage
+  const [theme, setTheme] = useState(() => {
+    return localStorage.getItem('theme') || 'light';
+  });
+
+  useEffect(() => {
+    localStorage.setItem('theme', theme);
+    if (theme === 'dark') {
+      document.body.classList.add('dark');
+    } else {
+      document.body.classList.remove('dark');
+    }
+  }, [theme]);
+
+  const toggleTheme = () => {
+    setTheme(prev => prev === 'light' ? 'dark' : 'light');
+  };
+
+  const getEndpoint = (menu) => {
+    switch(menu) {
+      case 'Customer': return 'customers';
+      case 'Supplier': return 'suppliers';
+      case 'Faktur': return 'faktur';
+      case 'Produksi': return 'produksi';
+      case 'Bahan Baku': return 'bahan-baku';
+      case 'Detail Produksi': return 'detail-produksi';
+      case 'Penerbitan': return 'penerbitan-faktur';
+      case 'Pembelian': return 'pembelian-bahan';
+      case 'Operasional': return 'operasional';
+      case 'Pengiriman': return 'pengiriman';
+      case 'Surat Jalan': return 'surat-jalan';
+      case 'Memo': return 'memo';
+      case 'Rekapan': return 'rekapan';
+      case 'Trash': return 'trash';
+      default: return 'rekapan';
+    }
+  };
+
+  const getFormFields = (menu) => {
+    switch(menu) {
+      case 'Customer': 
+        return [
+          { name: 'nama_customer', label: 'Nama Customer', type: 'text' },
+          { name: 'alamat', label: 'Alamat', type: 'textarea' },
+          { name: 'no_telp', label: 'No. Telp', type: 'text' },
+          { name: 'email', label: 'Email', type: 'email' }
+        ];
+      case 'Supplier':
+        return [
+          { name: 'nama_supplier', label: 'Nama Supplier', type: 'text' },
+          { name: 'alamat', label: 'Alamat', type: 'textarea' },
+          { name: 'no_telp', label: 'No. Telp', type: 'text' },
+          { name: 'kontak_person', label: 'Kontak Person', type: 'text' }
+        ];
+      case 'Faktur':
+        return [
+          { name: 'tanggal_terbit', label: 'Tanggal Terbit', type: 'date' },
+          { name: 'customer', label: 'Customer', type: 'text' },
+          { name: 'no_faktur', label: 'No Faktur (Otomatis)', type: 'text', readOnly: true },
+          { name: 'item', label: 'Item', type: 'text' },
+          { name: 'no_po', label: 'No PO', type: 'text' },
+          { name: 'qty', label: 'Qty', type: 'number' },
+          { name: 'harga', label: 'Harga', type: 'number' },
+          { name: 'total', label: 'Total', type: 'number' },
+          { name: 'tanggal_bayar', label: 'Tanggal Bayar', type: 'date' },
+          { name: 'jumlah_bayar', label: 'Jumlah Bayar', type: 'number' },
+          { name: 'sisa_tagihan', label: 'Sisa Tagihan', type: 'number', readOnly: true }
+        ];
+      case 'Penerbitan':
+        return [
+          { name: 'tanggal_terbit', label: 'Tanggal Terbit', type: 'date' },
+          { name: 'customer', label: 'Customer', type: 'text' },
+          { name: 'no_faktur', label: 'No Faktur (Otomatis)', type: 'text', readOnly: true },
+          { name: 'item', label: 'Item', type: 'text' },
+          { name: 'no_po', label: 'No PO', type: 'text' },
+          { name: 'qty', label: 'Qty', type: 'number' },
+          { name: 'harga', label: 'Harga', type: 'number' },
+          { name: 'total', label: 'Total', type: 'number', readOnly: true },
+          { name: 'tanggal_bayar', label: 'Tanggal Bayar', type: 'date' },
+          { name: 'jumlah_bayar', label: 'Jumlah Bayar', type: 'number' }
+        ];
+      case 'Produksi':
+        return [
+          { name: 'kode_produksi', label: 'Kode Produksi', type: 'text' },
+          { name: 'tanggal', label: 'Tanggal Produksi', type: 'date' },
+          { name: 'id_produk', label: 'ID Produk', type: 'number' },
+          { name: 'qty_target', label: 'Qty Target', type: 'number' },
+          { name: 'qty_hasil', label: 'Qty Hasil', type: 'number' },
+          { name: 'qty_reject', label: 'Qty Reject', type: 'number' },
+          { name: 'operator', label: 'Operator', type: 'text' },
+          { name: 'status', label: 'Status', type: 'select', options: ['', 'Pending', 'Diproses', 'Selesai', 'Reject'] },
+          { name: 'keterangan', label: 'Catatan / Keterangan', type: 'textarea' }
+        ];
+      case 'Bahan Baku':
+        return [
+          { name: 'kode_bahan', label: 'Kode Bahan', type: 'text' },
+          { name: 'nama_bahan', label: 'Nama Bahan', type: 'text' },
+          { name: 'jenis_bahan', label: 'Jenis Bahan', type: 'text' },
+          { name: 'warna', label: 'Warna', type: 'text' },
+          { name: 'satuan', label: 'Satuan', type: 'text' },
+          { name: 'stok', label: 'Stok', type: 'number' },
+          { name: 'stok_minimum', label: 'Stok Minimum', type: 'number' },
+          { name: 'harga', label: 'Harga', type: 'number' },
+          { name: 'supplier', label: 'Supplier', type: 'text' },
+          { name: 'status', label: 'Status', type: 'select', options: ['', 'Aktif', 'Habis', 'Tidak Aktif'] },
+          { name: 'keterangan', label: 'Keterangan', type: 'textarea' }
+        ];
+      case 'Detail Produksi':
+        return [
+          { name: 'id_produksi', label: 'ID Produksi', type: 'number' },
+          { name: 'kode_produksi', label: 'Kode Produksi', type: 'text' },
+          { name: 'id_bahan_baku', label: 'ID Bahan Baku', type: 'number' },
+          { name: 'nama_bahan', label: 'Nama Bahan', type: 'text' },
+          { name: 'qty_pakai', label: 'Qty Pakai', type: 'number' },
+          { name: 'satuan', label: 'Satuan', type: 'text' },
+          { name: 'tanggal_pakai', label: 'Tanggal Pakai', type: 'date' },
+          { name: 'operator', label: 'Operator', type: 'text' },
+          { name: 'status', label: 'Status', type: 'select', options: ['', 'Diproses', 'Selesai', 'Batal'] },
+          { name: 'keterangan', label: 'Keterangan', type: 'textarea' }
+        ];
+      case 'Memo':
+        return [
+          { name: 'nomor_memo', label: 'Nomor Memo', type: 'text' },
+          { name: 'tanggal_memo', label: 'Tanggal Memo', type: 'date' },
+          { name: 'kepada', label: 'Kepada', type: 'text' },
+          { name: 'cc_kepada', label: 'CC Kepada', type: 'text' },
+          { name: 'nama_pembawa', label: 'Nama Pembawa', type: 'text' },
+          { name: 'no_mobil', label: 'No Mobil', type: 'text' },
+          { name: 'jenis_mobil', label: 'Jenis Mobil', type: 'text' },
+          { name: 'isi_memo', label: 'Isi Memo', type: 'textarea' },
+          { name: 'rincian_barang', label: 'Rincian Barang', type: 'textarea' },
+          { name: 'pengirim', label: 'Pengirim', type: 'text' }
+        ];
+      case 'Operasional':
+        return [
+          { name: 'tanggal', label: 'Tanggal', type: 'date' },
+          { name: 'item', label: 'Item/Keterangan', type: 'text' },
+          { name: 'masuk', label: 'Uang Masuk', type: 'number' },
+          { name: 'keluar', label: 'Uang Keluar', type: 'number' },
+          { name: 'sisa', label: 'Sisa Saldo', type: 'number', readOnly: true },
+          { name: 'bulan', label: 'Bulan', type: 'select', options: ['', 'JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI', 'JULI', 'AGUSTUS', 'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DESEMBER'] }
+        ];
+      case 'Pembelian':
+        return [
+          { name: 'sumber_data', label: 'Sumber Data', type: 'text' },
+          { name: 'bulan', label: 'Bulan', type: 'select', options: ['', 'JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI', 'JULI', 'AGUSTUS', 'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DESEMBER'] },
+          { name: 'tanggal_kirim', label: 'Tanggal Kirim', type: 'date' },
+          { name: 'item', label: 'Item/Bahan', type: 'text' },
+          { name: 'warna', label: 'Warna', type: 'text' },
+          { name: 'no_po', label: 'No PO', type: 'text' },
+          { name: 'qty_kg', label: 'Berat (KG)', type: 'number' },
+          { name: 'harga', label: 'Harga Satuan', type: 'number' },
+          { name: 'total_harga', label: 'Total Harga (Otomatis)', type: 'number', readOnly: true },
+          { name: 'tanggal_bayar', label: 'Tanggal Bayar', type: 'date' },
+          { name: 'jumlah_bayar', label: 'Jumlah Bayar', type: 'number' },
+          { name: 'keterangan_status', label: 'Keterangan Status', type: 'select', options: ['', 'Menunggu Konfirmasi', 'Diproses', 'Diterima', 'Ditolak', 'Selesai', 'Dibayar'] }
+        ];
+      case 'Pengiriman':
+        return [
+          { name: 'no_transaksi', label: 'No Transaksi', type: 'text' },
+          { name: 'tanggal', label: 'Tanggal', type: 'date' },
+          { name: 'no_surat_jalan', label: 'No Surat Jalan', type: 'text' },
+          { name: 'nama_barang', label: 'Nama Barang', type: 'text' },
+          { name: 'no_po', label: 'No PO', type: 'text' },
+          { name: 'qty', label: 'Quantity', type: 'number' },
+          { name: 'keterangan', label: 'Keterangan', type: 'textarea' },
+          { name: 'kepada', label: 'Penerima', type: 'text' },
+          { name: 'alamat', label: 'Alamat', type: 'textarea' },
+          { name: 'no_kendaraan', label: 'No Kendaraan', type: 'text' },
+          { name: 'sopir', label: 'Sopir', type: 'text' },
+          { name: 'status', label: 'Status', type: 'select', options: ['', 'Diproses', 'Dalam Perjalanan', 'Sedang Terkirim', 'Terkirim', 'Gagal Terkirim'] }
+        ];
+      case 'Surat Jalan':
+        return [
+          { name: 'no_surat_jalan', label: 'No Surat Jalan', type: 'text' },
+          { name: 'tanggal', label: 'Tanggal', type: 'date' },
+          { name: 'kepada', label: 'Kepada', type: 'text' },
+          { name: 'alamat_tujuan', label: 'Alamat Tujuan', type: 'textarea' },
+          { name: 'no_kendaraan', label: 'No Kendaraan', type: 'text' },
+          { name: 'nama_sopir', label: 'Nama Sopir', type: 'text' },
+          { name: 'nama_barang_1', label: 'Nama Barang 1', type: 'text' },
+          { name: 'qty_1', label: 'Quantity 1', type: 'number' },
+          { name: 'satuan_1', label: 'Satuan 1', type: 'text' },
+          { name: 'keterangan_1', label: 'Keterangan 1', type: 'textarea' }
+        ];
+      case 'Rekapan':
+        return [
+          { name: 'nama_item', label: 'Nama Item', type: 'text' },
+          { name: 'jumlah', label: 'Jumlah Nominal', type: 'text' },
+          { name: 'bulan', label: 'Bulan', type: 'select', options: ['', 'JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI', 'JULI', 'AGUSTUS', 'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DESEMBER'] }
+        ];
+      default: return [];
+    }
+  };
+
+  const fetchData = async () => {
+    // Jika menu aktif adalah Dashboard, kita tidak perlu mengambil data tabel generik
+    if (activeMenu === 'Dashboard') {
+      setData([]); // Kosongkan data dari tabel lain
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const endpoint = getEndpoint(activeMenu);
+      const response = await api.get(`/${endpoint}`);
+      setData(Array.isArray(response.data) ? response.data : response.data?.data || []);
+    } catch (error) {
+      console.error("Gagal ambil data:", error);
+      setData([]); 
+    }
+    setLoading(false);
+  };
+
+  const formatDeletedAt = (value) => {
+    if (!value) return '-';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString('id-ID');
+  };
+
+  const formatTrashPreview = (value) => {
+    if (value === null || value === undefined || value === '') return '-';
+
+    const preview = typeof value === 'string' ? value : JSON.stringify(value);
+    if (!preview) return '-';
+
+    return preview.length > 50 ? `${preview.substring(0, 50)}...` : preview;
+  };
+
+  // Simpan notifikasi ke localStorage setiap kali ada perubahan
+  useEffect(() => {
+    // Kita batasi hanya menyimpan 50 notifikasi terbaru agar localStorage tidak penuh
+    localStorage.setItem('notifications', JSON.stringify(notifications.slice(0, 50)));
+    setUnreadCount(notifications.filter(n => !n.read).length);
+  }, [notifications]);
+
+  // Efek untuk koneksi real-time dengan Socket.IO
+  useEffect(() => {
+    // Gunakan baseURL dari konfigurasi API agar tidak terpaku pada localhost
+    const backendUrl = api.defaults.baseURL ? api.defaults.baseURL.replace('/api', '') : window.location.origin;
+    const socket = io(backendUrl);
+
+    socket.on('connect', () => {
+      console.log('Terhubung ke server notifikasi real-time');
+    });
+
+    socket.on('data_update', (notification) => {
+      console.log('Notifikasi baru diterima:', notification);
+
+      // --- FILTER NOTIFIKASI BERDASARKAN ROLE ---
+      const sRole = notification.senderRole || 'system';
+      
+      // Jika notifikasi dari system (seperti cron job), hanya admin/user yang melihatnya
+      if (sRole === 'system') {
+        if (role !== 'admin' && role !== 'user') return;
+      } else {
+        // Aturan: "Admin hanya admin, customer hanya customer, supplier hanya supplier"
+        const isAdminGroup = (role === 'admin' || role === 'user');
+        const isSenderAdminGroup = (sRole === 'admin' || sRole === 'user');
+        
+        if (isAdminGroup && !isSenderAdminGroup) return;
+        if (role === 'customer' && sRole !== 'customer') return;
+        if (role === 'supplier' && sRole !== 'supplier') return;
+      }
+
+      // Tambahkan notifikasi ke daftar dengan ID unik
+      const newNotification = { ...notification, id: Date.now(), read: false, time: new Date() };
+      setNotifications(prev => [newNotification, ...prev]);
+
+      // Tambahkan ke daftar toast
+      setToastNotifications(prev => [newNotification, ...prev]);
+
+      // Play notification sound for Admin/Staff when new data is created
+      if ((role === 'admin' || role === 'user') && notification.action === 'create') {
+        const isMuted = localStorage.getItem('notifMuted') === 'true';
+        const volume = parseInt(localStorage.getItem('notifVolume') || '100');
+        const soundType = localStorage.getItem('notifSoundType') || 'default';
+
+        if (!isMuted) {
+          const soundUrls = {
+            'default': 'https://assets.mixkit.co/active_storage/sfx/2357/2357-preview.mp3',
+            'alert': 'https://assets.mixkit.co/active_storage/sfx/2358/2358-preview.mp3',
+            'chime': 'https://assets.mixkit.co/active_storage/sfx/2354/2354-preview.mp3'
+          };
+
+          const sound = new Audio(soundUrls[soundType] || soundUrls['default']);
+          sound.volume = volume / 100;
+          sound.play().catch(err => console.log("Audio play deferred until user interaction."));
+        }
+      }
+
+      // Hapus toast secara otomatis setelah 5 detik
+      setTimeout(() => {
+        setToastNotifications(prev => prev.filter(n => n.id !== newNotification.id));
+      }, 5000);
+
+      // Otomatis refresh data jika modul yang aktif sedang diupdate
+      if (notification.module === activeMenu) {
+        fetchData();
+      }
+    });
+
+    // Cleanup saat komponen di-unmount
+    return () => socket.disconnect();
+  }, [activeMenu, role]); // Tambahkan role agar listener menggunakan nilai role terbaru
+
+  useEffect(() => {
+    setSelectedItems([]); // Kosongkan pilihan saat ganti menu
+    setIsSelectionMode(false); // Reset mode pilih
+    setSearchQuery('');
+    setStatusFilter('');
+    setMonthFilter('');
+    setSortConfig({ field: '', direction: 'asc' });
+    setFormErrors({});
+    fetchData();
+  }, [activeMenu]);
+
+  const addToast = ({ module = activeMenu, action = 'update', message }) => {
+    const toast = { id: Date.now() + Math.random(), module, action, message, time: new Date(), read: true };
+    setToastNotifications(prev => [toast, ...prev]);
+    setTimeout(() => {
+      setToastNotifications(prev => prev.filter(n => n.id !== toast.id));
+    }, 5000);
+  };
+
+  const getRequiredFields = (menu) => {
+    const fieldsByMenu = {
+      Customer: ['nama_customer', 'no_telp'],
+      Supplier: ['nama_supplier', 'no_telp'],
+      Faktur: ['tanggal_terbit', 'customer', 'item', 'qty', 'harga'],
+      Penerbitan: ['tanggal_terbit', 'customer', 'item', 'qty', 'harga'],
+      Produksi: ['kode_produksi', 'tanggal', 'qty_target', 'operator', 'status'],
+      'Bahan Baku': ['kode_bahan', 'nama_bahan', 'satuan', 'stok', 'status'],
+      'Detail Produksi': ['kode_produksi', 'nama_bahan', 'qty_pakai', 'tanggal_pakai', 'operator', 'status'],
+      Memo: ['nomor_memo', 'tanggal_memo', 'kepada', 'isi_memo'],
+      Operasional: ['tanggal', 'item'],
+      Pembelian: ['sumber_data', 'bulan', 'tanggal_kirim', 'item', 'no_po', 'qty_kg', 'harga', 'keterangan_status'],
+      Pengiriman: ['tanggal', 'nama_barang', 'qty', 'kepada', 'status'],
+      'Surat Jalan': ['no_surat_jalan', 'tanggal', 'kepada', 'nama_barang_1', 'qty_1'],
+      Rekapan: ['nama_item', 'jumlah', 'bulan']
+    };
+
+    return fieldsByMenu[menu] || [];
+  };
+
+  const validateForm = () => {
+    const errors = {};
+    const fields = getFormFields(activeMenu);
+    const requiredFields = getRequiredFields(activeMenu);
+
+    requiredFields.forEach((fieldName) => {
+      const field = fields.find(item => item.name === fieldName);
+      const value = formData[fieldName];
+      if (value === undefined || value === null || String(value).trim() === '') {
+        errors[fieldName] = `${field?.label || fieldName} wajib diisi.`;
+      }
+    });
+
+    fields.forEach((field) => {
+      const value = formData[field.name];
+      if (field.type === 'email' && value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+        errors[field.name] = 'Format email belum valid.';
+      }
+
+      if (field.type === 'number' && value !== undefined && value !== null && value !== '') {
+        const numericValue = Number(value);
+        if (Number.isNaN(numericValue)) {
+          errors[field.name] = `${field.label} harus berupa angka.`;
+        } else if (numericValue < 0) {
+          errors[field.name] = `${field.label} tidak boleh kurang dari 0.`;
+        }
+      }
+    });
+
+    const startDate = formData.tanggal || formData.tanggal_terbit || formData.tanggal_kirim;
+    if (startDate && formData.tanggal_bayar && new Date(formData.tanggal_bayar) < new Date(startDate)) {
+      errors.tanggal_bayar = 'Tanggal bayar tidak boleh sebelum tanggal utama.';
+    }
+
+    if (activeMenu === 'Pembelian' && formData.keterangan_status === 'Dibayar' && (Number(formData.jumlah_bayar) || 0) <= 0) {
+      errors.jumlah_bayar = 'Isi jumlah bayar sebelum memilih status Dibayar.';
+    }
+
+    setFormErrors(errors);
+    return Object.keys(errors).length === 0;
+  };
+
+  const handleSelectAll = (e) => {
+    if (e.target.checked) {
+      setSelectedItems(displayData.map(item => item.id));
+    } else {
+      setSelectedItems([]);
+    }
+  };
+
+  const handleSelect = (e, id) => {
+    if (e.target.checked) {
+      setSelectedItems(prev => [...prev, id]);
+    } else {
+      setSelectedItems(prev => prev.filter(itemId => itemId !== id));
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedItems.length === 0) return;
+    if (window.confirm(`Apakah Anda yakin ingin menghapus ${selectedItems.length} data terpilih?`)) {
+      setLoading(true);
+      try {
+        const endpoint = getEndpoint(activeMenu);
+        await Promise.all(selectedItems.map(id => api.delete(`/${endpoint}/${id}`)));
+        addToast({ action: 'delete', message: `${selectedItems.length} data berhasil dihapus.` });
+        setSelectedItems([]);
+        fetchData();
+      } catch (error) {
+        addToast({ action: 'delete', message: 'Beberapa data mungkin gagal dihapus. Cek koneksi backend.' });
+        fetchData();
+      }
+      setLoading(false);
+    }
+  };
+
+  const handlePrintSelected = () => {
+    const selectedDataObjects = data.filter(item => selectedItems.includes(item.id));
+    if (selectedDataObjects.length === 0) return;
+    
+    if (reportComponentRef.current) {
+      reportComponentRef.current.downloadPDF({
+        data: selectedDataObjects,
+        menu: activeMenu,
+        fields: getFormFields(activeMenu),
+        period: "Data Terpilih Custom"
+      });
+    }
+    setIsSelectionMode(false);
+    setSelectedItems([]);
+  };
+
+  // Kalkulasi otomatis untuk field tertentu berdasarkan modul
+  useEffect(() => {
+    // Hanya jalankan jika modal form sedang terbuka
+    if (!showModal) return;
+
+    if (activeMenu === 'Operasional') {
+      const masuk = Number(formData.masuk) || 0;
+      const keluar = Number(formData.keluar) || 0;
+      const sisa = masuk - keluar;
+      
+      if (Number(formData.sisa) !== sisa) {
+        setFormData(prev => ({ ...prev, sisa }));
+      }
+    } else if (activeMenu === 'Faktur') {
+      const total = Number(formData.total) || 0;
+      const jumlahBayar = Number(formData.jumlah_bayar) || 0;
+      const sisaTagihan = total - jumlahBayar;
+      
+      if (Number(formData.sisa_tagihan) !== sisaTagihan) {
+        setFormData(prev => ({ ...prev, sisa_tagihan: sisaTagihan }));
+      }
+    } else if (activeMenu === 'Penerbitan') {
+      const qty = Number(formData.qty) || 0;
+      const harga = Number(formData.harga) || 0;
+      const calculatedTotal = qty * harga;
+      
+      if (Number(formData.total) !== calculatedTotal) {
+        setFormData(prev => ({ ...prev, total: calculatedTotal }));
+      }
+    } else if (activeMenu === 'Pembelian') {
+      const qtyKg = Number(formData.qty_kg) || 0;
+      const harga = Number(formData.harga) || 0;
+      const calculatedTotal = qtyKg * harga;
+      const months = ['JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI', 'JULI', 'AGUSTUS', 'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DESEMBER'];
+      const date = formData.tanggal_kirim ? new Date(formData.tanggal_kirim) : null;
+      const calculatedMonth = date && !Number.isNaN(date.getTime()) ? months[date.getMonth()] : formData.bulan;
+
+      if (Number(formData.total_harga) !== calculatedTotal || formData.bulan !== calculatedMonth) {
+        setFormData(prev => ({ ...prev, total_harga: calculatedTotal, bulan: calculatedMonth }));
+      }
+    }
+  }, [formData.masuk, formData.keluar, formData.total, formData.jumlah_bayar, formData.qty, formData.harga, formData.qty_kg, formData.total_harga, formData.tanggal_kirim, formData.bulan, activeMenu, showModal]);
+
+  const handleEdit = (item) => {
+    setEditId(item.id);
+    setFormData(item);
+    setFormErrors({});
+    setShowModal(true);
+  };
+
+  const handleDelete = async (id) => {
+    if (window.confirm('Apakah Anda yakin ingin menghapus data ini?')) {
+      try {
+        const endpoint = getEndpoint(activeMenu);
+        await api.delete(`/${endpoint}/${id}`);
+        addToast({ action: 'delete', message: 'Data berhasil dihapus.' });
+        fetchData();
+      } catch (error) {
+        addToast({ action: 'delete', message: error.response?.data?.message || 'Gagal menghapus data.' });
+      }
+    }
+  };
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    if (!validateForm()) {
+      addToast({ action: 'delete', message: 'Periksa kembali field yang ditandai sebelum menyimpan.' });
+      return;
+    }
+
+    try {
+      const endpoint = getEndpoint(activeMenu);
+      // Bersihkan data dari field metadata agar tidak error di database
+      const { id, createdAt, updatedAt, ...cleanData } = formData;
+
+      if (editId) {
+        await api.put(`/${endpoint}/${editId}`, cleanData);
+      } else {
+        await api.post(`/${endpoint}`, cleanData);
+      }
+      setShowModal(false);
+      setFormData({});
+      setFormErrors({});
+      setEditId(null);
+      addToast({ action: editId ? 'update' : 'create', message: editId ? 'Data berhasil diperbarui.' : 'Data baru berhasil disimpan.' });
+      fetchData(); 
+    } catch (error) {
+      console.error("Save Error:", error);
+      addToast({ action: 'delete', message: error.response?.data?.message || 'Gagal simpan data. Cek koneksi backend.' });
+    }
+  };
+
+  const handleUpload = async (e) => {
+    e.preventDefault();
+    if (!uploadFile) {
+      addToast({ module: 'Upload Excel', action: 'delete', message: 'Silakan pilih file Excel terlebih dahulu.' });
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append('file', uploadFile);
+    formData.append('type', uploadType);
+    
+    setUploading(true);
+    setUploadResult(null);
+    
+    try {
+      // BIARKAN KOSONG: Axios dan browser akan otomatis mengatur Content-Type beserta 'boundary'.
+      // Jika diatur manual, file gagal dibaca oleh backend dan memicu Network Error.
+      const response = await api.post('/upload-excel', formData);
+      setUploadResult({ type: 'success', data: response.data });
+      addToast({ module: 'Upload Excel', action: 'create', message: response.data.message || 'Data Excel berhasil diproses.' });
+      setUploadFile(null);
+      setPreviewData(null);
+      setPreviewHeaders([]);
+      // Reset input file (uncontrolled) 
+      const fileInput = document.getElementById('excel-file-input');
+      if (fileInput) fileInput.value = '';
+    } catch (error) {
+      console.error(error);
+      setUploadResult({ type: 'error', message: error.response?.data?.message || error.message });
+      addToast({ module: 'Upload Excel', action: 'delete', message: error.response?.data?.message || 'Gagal memproses file Excel.' });
+    }
+    setUploading(false);
+  };
+
+  const handleFileChange = (e) => {
+    const file = e.target.files[0];
+    setUploadFile(file);
+    setPreviewData(null);
+    setPreviewHeaders([]);
+    setUploadResult(null);
+
+    if (file) {
+      const allowedExtensions = ['.xlsx', '.xls'];
+      const fileExtension = file.name.substring(file.name.lastIndexOf('.')).toLowerCase();
+      if (!allowedExtensions.includes(fileExtension)) {
+        addToast({ module: 'Upload Excel', action: 'delete', message: 'Format file tidak valid. Gunakan .xlsx atau .xls.' });
+        setUploadFile(null);
+        e.target.value = '';
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        try {
+          const arrayBuffer = evt.target.result;
+          const wb = XLSX.read(arrayBuffer, { type: 'array' });
+          const wsname = wb.SheetNames[0];
+          const ws = wb.Sheets[wsname];
+          // Gunakan range 3 (baris ke-4) agar format data mirip dengan setelan backend
+          const data = XLSX.utils.sheet_to_json(ws, { header: 1, range: 3 }); 
+          
+          if (data.length > 0) {
+              setPreviewHeaders(data[0] || []);
+              setPreviewData(data.slice(1, 6)); // Ambil maksimal 5 baris pertama untuk preview
+          }
+        } catch (error) {
+          console.error("Error parsing Excel:", error);
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+  };
+
+  // Logika Filter Data khusus untuk Role Customer & Supplier
+  const getFilteredData = () => {
+    const searchStr = userEmail?.split('@')[0].toLowerCase();
+    const fullEmail = userEmail?.toLowerCase();
+
+    // Filter untuk Customer
+    if (role === 'customer') {
+      if (activeMenu === 'Pengiriman') {
+      return data.filter(item => 
+        item.kepada?.toLowerCase().includes(searchStr) || 
+        item.alamat?.toLowerCase().includes(searchStr) ||
+        item.kepada?.toLowerCase().includes(fullEmail)
+      );
+    }
+      if (activeMenu === 'Faktur' || activeMenu === 'Penerbitan') {
+      return data.filter(item => 
+        item.customer?.toLowerCase().includes(searchStr) ||
+        item.customer?.toLowerCase().includes(fullEmail)
+      );
+    }
+      if (activeMenu === 'Surat Jalan') {
+      return data.filter(item => 
+        item.kepada?.toLowerCase().includes(searchStr) ||
+        item.kepada?.toLowerCase().includes(fullEmail) ||
+        item.alamat_tujuan?.toLowerCase().includes(searchStr)
+      );
+    }
+    }
+
+    // Filter untuk Supplier
+    if (role === 'supplier') {
+      if (activeMenu === 'Pembelian') {
+        return data.filter(item => 
+          item.sumber_data?.toLowerCase().includes(fullEmail) ||
+          item.sumber_data?.toLowerCase().includes(searchStr)
+        );
+      }
+    }
+
+    return data;
+  };
+
+  const baseRoleData = getFilteredData();
+  const formFields = useMemo(() => getFormFields(activeMenu), [activeMenu]);
+  const statusField = formFields.find(field => field.name.includes('status'));
+  const hasMonthField = formFields.some(field => field.name === 'bulan');
+  const statusOptions = statusField
+    ? [...new Set([...(statusField.options || []), ...baseRoleData.map(item => item[statusField.name])].filter(Boolean))]
+    : [];
+
+  const displayData = useMemo(() => {
+    const normalizedSearch = searchQuery.trim().toLowerCase();
+    const filtered = baseRoleData.filter((item) => {
+      const matchesSearch = !normalizedSearch || formFields.some((field) => {
+        const value = item[field.name];
+        return value !== null && value !== undefined && String(value).toLowerCase().includes(normalizedSearch);
+      });
+
+      const matchesStatus = !statusFilter || !statusField || item[statusField.name] === statusFilter;
+      const matchesMonth = !monthFilter || item.bulan === monthFilter;
+
+      return matchesSearch && matchesStatus && matchesMonth;
+    });
+
+    if (!sortConfig.field) return filtered;
+
+    return [...filtered].sort((a, b) => {
+      const aValue = a[sortConfig.field];
+      const bValue = b[sortConfig.field];
+
+      if (aValue === bValue) return 0;
+      if (aValue === null || aValue === undefined || aValue === '') return 1;
+      if (bValue === null || bValue === undefined || bValue === '') return -1;
+
+      const aNumber = Number(aValue);
+      const bNumber = Number(bValue);
+      const comparison = !Number.isNaN(aNumber) && !Number.isNaN(bNumber)
+        ? aNumber - bNumber
+        : String(aValue).localeCompare(String(bValue), 'id-ID', { numeric: true, sensitivity: 'base' });
+
+      return sortConfig.direction === 'asc' ? comparison : -comparison;
+    });
+  }, [baseRoleData, formFields, monthFilter, searchQuery, sortConfig, statusField, statusFilter]);
+
+  const handleSort = (fieldName) => {
+    setSortConfig(prev => ({
+      field: fieldName,
+      direction: prev.field === fieldName && prev.direction === 'asc' ? 'desc' : 'asc'
+    }));
+  };
+
+  return (
+    <div className={`app-container ${theme}`}>
+      {/* GLOBAL CSS */}
+      <style>{`
+        :root {
+          /* Light Mode - Premium & Clean */
+          --bg-body: #f1f5f9;
+          --text-main: #334155;
+          --text-muted: #64748b;
+          --text-strong: #0f172a;
+          
+          --bg-card: rgba(255, 255, 255, 0.7);
+          --border-card: rgba(255, 255, 255, 0.5);
+          --bg-topbar: rgba(255, 255, 255, 0.6);
+          
+          --bg-th: rgba(241, 245, 249, 0.8);
+          --text-th: #475569;
+          --border-td: rgba(226, 232, 240, 0.6);
+          --bg-hover-tr: rgba(248, 250, 252, 0.8);
+          
+          --bg-badge: rgba(99, 102, 241, 0.1);
+          --text-badge: #4f46e5;
+          
+          --bg-modal: rgba(255, 255, 255, 0.9);
+          --bg-input: rgba(255, 255, 255, 0.8);
+          --border-input: #cbd5e1;
+          --text-input: #0f172a;
+          
+          --primary: #4f46e5;
+          --primary-hover: #4338ca;
+          
+          --bg-secondary: rgba(241, 245, 249, 0.8);
+          --text-secondary: #475569;
+          --bg-secondary-hover: rgba(226, 232, 240, 0.9);
+          
+          /* Sidebar Light Mode */
+          --sidebar-bg: rgba(255, 255, 255, 0.6);
+          --sidebar-text: #475569;
+          --sidebar-active: rgba(238, 242, 255, 0.8);
+          --sidebar-hover: rgba(248, 250, 252, 0.8);
+          --sidebar-accent: #4f46e5;
+          
+          --shadow-sm: 0 2px 8px -2px rgba(0, 0, 0, 0.05);
+          --shadow-md: 0 8px 24px -4px rgba(0, 0, 0, 0.05), 0 4px 12px -2px rgba(0, 0, 0, 0.03);
+          --shadow-lg: 0 16px 32px -8px rgba(0, 0, 0, 0.08), 0 8px 16px -4px rgba(0, 0, 0, 0.04);
+          
+          --modal-overlay: rgba(15, 23, 42, 0.4);
+          --border-modal: rgba(255, 255, 255, 0.6);
+          --bg-modal-footer: rgba(248, 250, 252, 0.8);
+          
+          /* Chart Colors */
+          --chart-grid: #e2e8f0;
+          --chart-text: #64748b;
+        }
+
+        .dark {
+          /* Dark Mode - Midnight Elegance */
+          --bg-body: #020617;
+          --text-main: #94a3b8;
+          --text-muted: #64748b;
+          --text-strong: #f8fafc;
+          
+          --bg-card: rgba(15, 23, 42, 0.5);
+          --border-card: rgba(51, 65, 85, 0.4);
+          --bg-topbar: rgba(2, 6, 23, 0.5);
+          
+          --bg-th: rgba(15, 23, 42, 0.8);
+          --text-th: #94a3b8;
+          --border-td: rgba(51, 65, 85, 0.3);
+          --bg-hover-tr: rgba(30, 41, 59, 0.5);
+          
+          --bg-badge: rgba(99, 102, 241, 0.15);
+          --text-badge: #818cf8;
+          
+          --bg-modal: rgba(15, 23, 42, 0.85);
+          --bg-input: rgba(2, 6, 23, 0.5);
+          --border-input: rgba(51, 65, 85, 0.8);
+          --text-input: #f8fafc;
+          
+          --primary: #6366f1;
+          --primary-hover: #818cf8;
+          
+          --bg-secondary: rgba(30, 41, 59, 0.6);
+          --text-secondary: #94a3b8;
+          --bg-secondary-hover: rgba(51, 65, 85, 0.8);
+          
+          /* Sidebar Dark Mode */
+          --sidebar-bg: rgba(2, 6, 23, 0.6);
+          --sidebar-text: #94a3b8;
+          --sidebar-active: rgba(30, 41, 59, 0.8);
+          --sidebar-hover: rgba(15, 23, 42, 0.8);
+          --sidebar-accent: #6366f1;
+          
+          --shadow-sm: 0 4px 12px 0 rgba(0, 0, 0, 0.6);
+          --shadow-md: 0 12px 28px -4px rgba(0, 0, 0, 0.7), 0 8px 16px -4px rgba(0, 0, 0, 0.5);
+          --shadow-lg: 0 24px 48px -12px rgba(0, 0, 0, 0.8), 0 12px 24px -6px rgba(0, 0, 0, 0.6);
+          
+          --modal-overlay: rgba(0, 0, 0, 0.8);
+          --border-modal: rgba(51, 65, 85, 0.5);
+          --bg-modal-footer: rgba(2, 6, 23, 0.8);
+          
+          /* Chart Colors */
+          --chart-grid: #1e293b;
+          --chart-text: #64748b;
+        }
+
+        * { box-sizing: border-box; }
+        
+        /* Scrollbar Profesional */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.5); border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.8); }
+        .dark ::-webkit-scrollbar-thumb { background: rgba(71, 85, 105, 0.6); }
+        .dark ::-webkit-scrollbar-thumb:hover { background: rgba(71, 85, 105, 0.9); }
+
+        body { margin: 0; font-family: 'Inter', system-ui, -apple-system, sans-serif; background: var(--bg-body); background-image: radial-gradient(circle at top left, rgba(99, 102, 241, 0.15), transparent 600px), radial-gradient(circle at bottom right, rgba(168, 85, 247, 0.1), transparent 600px); background-attachment: fixed; color: var(--text-main); transition: background 0.4s ease, color 0.4s ease; min-height: 100vh; }
+        .dark body { background-image: radial-gradient(circle at top left, rgba(99, 102, 241, 0.1), transparent 600px), radial-gradient(circle at bottom right, rgba(168, 85, 247, 0.05), transparent 600px); }
+        
+        .app-container { display: flex; min-height: 100vh; max-width: 100vw; overflow-x: hidden; background: transparent; transition: background 0.3s ease; }
+        
+        .sidebar { width: 260px; background: var(--sidebar-bg); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); color: var(--sidebar-text); position: fixed; height: 100vh; overflow-y: auto; transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1); z-index: 40; border-right: 1px solid var(--border-card); left: 0; }
+        .sidebar.closed { transform: translateX(-100%); }
+        .sidebar-logo { padding: 24px 20px; color: var(--text-strong); font-weight: 700; font-size: 1rem; letter-spacing: 0.3px; border-bottom: 1px solid var(--border-card); margin-bottom: 16px; display: flex; align-items: center; gap: 12px; transition: color 0.3s ease; }
+        .sidebar-logo-icon { width: 32px; height: 32px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+        .sidebar-logo span { color: var(--sidebar-accent); font-weight: 600; }
+        .menu-section { padding: 16px 24px 8px; font-size: 0.75rem; font-weight: 600; color: var(--text-muted); letter-spacing: 0.05em; text-transform: uppercase; }
+        .menu-item { display: flex; align-items: center; padding: 12px 24px; cursor: pointer; transition: all 0.3s ease; font-size: 0.875rem; font-weight: 500; border-left: 3px solid transparent; gap: 12px; }
+        .menu-item:hover { background-color: var(--sidebar-hover); color: var(--text-strong); padding-left: 28px; }
+        .menu-item.active { background-color: var(--sidebar-active); color: var(--sidebar-accent); border-left-color: var(--sidebar-accent); font-weight: 600; }
+        
+        .main-content { margin-left: 260px; padding: 32px; flex: 1; min-width: 0; width: calc(100vw - 260px); max-width: calc(100vw - 260px); overflow-x: hidden; transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1); }
+        .main-content.expanded { margin-left: 0; width: 100vw; max-width: 100vw; }
+        .topbar { background: var(--bg-topbar); padding: 16px 24px; border-radius: 20px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 32px; box-shadow: var(--shadow-sm); border: 1px solid var(--border-card); transition: all 0.3s ease; backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); position: sticky; top: 24px; z-index: 30; min-height: 72px; }
+        .topbar-left { display: flex; align-items: center; gap: 16px; }
+        .btn-menu { background: transparent; border: none; padding: 8px; border-radius: 12px; cursor: pointer; color: var(--text-secondary); display: flex; align-items: center; justify-content: center; transition: all 0.2s; }
+        .btn-menu:hover { background: var(--bg-secondary-hover); color: var(--text-strong); transform: scale(1.05); }
+        .topbar-title { font-weight: 800; color: var(--text-strong); font-size: 1.15rem; letter-spacing: -0.02em; display: flex; align-items: center; }
+        .topbar-actions { display: flex; align-items: center; gap: 16px; }
+        .topbar-subtitle { font-size: 0.875rem; color: var(--text-muted); font-weight: 500; display: flex; align-items: center; gap: 8px; }
+        .theme-toggle { background: var(--bg-secondary); border: 1px solid var(--border-card); padding: 8px; border-radius: 50%; color: var(--text-secondary); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.3s ease; box-shadow: inset 0 1px 2px 0 rgba(0,0,0,0.05); }
+        .theme-toggle:hover { background: var(--bg-secondary-hover); color: var(--text-strong); transform: rotate(15deg) scale(1.1); }
+        
+        .page-header { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 24px; }
+        .page-title { margin: 0; font-weight: 800; font-size: 1.75rem; color: var(--text-strong); letter-spacing: -0.025em; text-shadow: 0 2px 10px rgba(0,0,0,0.05); }
+        .page-subtitle { margin: 8px 0 0 0; color: var(--text-muted); font-size: 0.9rem; font-weight: 500; display: flex; align-items: center; gap: 8px; }
+        
+        .card { background: var(--bg-card); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); border-radius: 24px; box-shadow: var(--shadow-md); overflow: hidden; border: 1px solid var(--border-card); transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1); }
+        .card:hover { box-shadow: var(--shadow-lg); transform: translateY(-2px); }
+        
+        .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 20px; border-radius: 12px; font-size: 0.875rem; font-weight: 600; cursor: pointer; transition: all 0.2s; border: none; }
+        .btn-primary { background: linear-gradient(135deg, var(--primary), var(--primary-hover)); color: #ffffff; box-shadow: 0 4px 12px rgba(79,70,229,0.3), inset 0 1px 0 rgba(255,255,255,0.2); }
+        .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(79,70,229,0.4), inset 0 1px 0 rgba(255,255,255,0.2); filter: brightness(1.1); }
+        .btn-secondary { background-color: var(--bg-secondary); border: 1px solid var(--border-card); color: var(--text-main); }
+        .btn-secondary:hover { background-color: var(--bg-secondary-hover); color: var(--text-strong); border-color: var(--text-muted); }
+        
+        .btn-icon { padding: 8px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; transition: all 0.2s; border: none; }
+        .btn-edit { background-color: rgba(245, 158, 11, 0.15); color: #d97706; }
+        .btn-edit:hover { background-color: rgba(245, 158, 11, 0.25); color: #b45309; transform: scale(1.05); }
+        .btn-delete { background-color: rgba(239, 68, 68, 0.1); color: #ef4444; }
+        .btn-delete:hover { background-color: rgba(239, 68, 68, 0.2); color: #dc2626; transform: scale(1.05); }
+
+        .dark .btn-edit { background-color: rgba(251, 191, 36, 0.15); color: #fbbf24; }
+        .dark .btn-edit:hover { background-color: rgba(251, 191, 36, 0.25); color: #fde68a; }
+        .dark .btn-delete { background-color: rgba(248, 113, 113, 0.15); color: #f87171; }
+        .dark .btn-delete:hover { background-color: rgba(248, 113, 113, 0.25); color: #fca5a5; }
+
+        .table-container { width: 100%; overflow-x: auto; overflow-y: auto; max-height: calc(100vh - 250px); }
+        .table-toolbar { padding: 18px 24px; border-bottom: 1px solid var(--border-card); display: grid; grid-template-columns: minmax(220px, 1fr) repeat(2, minmax(160px, 220px)) auto; gap: 12px; align-items: center; background: var(--bg-modal-footer); }
+        .table-toolbar .form-control { padding: 11px 14px; font-size: 0.875rem; }
+        .table-toolbar-summary { color: var(--text-muted); font-size: 0.8rem; font-weight: 700; text-align: right; white-space: nowrap; }
+        .sortable-th { width: 100%; background: transparent; border: none; color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; padding: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+        .sortable-th:hover { color: var(--primary); }
+        table { width: 100%; border-collapse: separate; border-spacing: 0; text-align: left; position: relative; }
+        th { position: sticky; top: 0; z-index: 10; padding: 18px 24px; background-color: var(--bg-th); font-size: 0.75rem; font-weight: 700; color: var(--text-th); text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 2px solid var(--border-card); white-space: nowrap; transition: all 0.3s; box-shadow: 0 1px 0 var(--border-card); }
+        td { padding: 16px 24px; font-size: 0.875rem; color: var(--text-main); border-bottom: 1px solid var(--border-td); white-space: nowrap; font-weight: 500; transition: all 0.3s; }
+        tr:hover td { background-color: var(--bg-hover-tr); }
+        tr:last-child td { border-bottom: none; }
+        .badge { background: var(--bg-badge); padding: 6px 12px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; color: var(--text-badge); transition: all 0.3s; box-shadow: inset 0 0 0 1px rgba(99,102,241,0.2); }
+
+        .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: var(--modal-overlay); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); display: flex; justify-content: center; align-items: center; z-index: 50; padding: 24px; animation: fadeIn 0.3s ease-out; }
+        .modal-content { background: var(--bg-modal); border-radius: 28px; width: 100%; max-width: 860px; max-height: 90vh; display: flex; flex-direction: column; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5), 0 0 0 1px var(--border-card); animation: slideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards; position: relative; overflow: hidden; backdrop-filter: blur(32px); -webkit-backdrop-filter: blur(32px); border: 1px solid var(--border-card); }
+
+        .modal-header { padding: 32px 40px 24px; border-bottom: 1px solid var(--border-card); display: flex; justify-content: space-between; align-items: flex-start; background: linear-gradient(180deg, rgba(255,255,255,0.03) 0%, transparent 100%); }
+        .modal-header h3 { margin: 0; font-size: 1.5rem; font-weight: 800; color: var(--text-strong); display: flex; align-items: center; gap: 16px; letter-spacing: -0.01em; }
+        .modal-close { background: transparent; border: none; color: var(--text-muted); cursor: pointer; padding: 8px; border-radius: 12px; transition: all 0.2s; display: flex; align-items: center; justify-content: center; margin-top: -4px; margin-right: -8px; }
+        .modal-close:hover { background: var(--bg-secondary); color: var(--text-strong); transform: scale(1.05); }
+        .modal-body { padding: 40px; overflow-y: auto; display: grid; grid-template-columns: repeat(2, 1fr); gap: 28px 32px; }
+        .modal-footer { padding: 24px 40px; border-top: 1px solid var(--border-card); display: flex; justify-content: flex-end; gap: 16px; background: var(--bg-modal-footer); }
+        
+        .form-group { position: relative; display: flex; flex-direction: column; gap: 8px; }
+        .form-group.full-width { grid-column: 1 / -1; }
+        .form-label { font-size: 0.875rem; font-weight: 600; color: var(--text-strong); display: flex; align-items: center; gap: 6px; letter-spacing: 0.01em; }
+        .form-control { width: 100%; padding: 14px 18px; border-radius: 12px; border: 1px solid var(--border-input); font-size: 0.95rem; font-weight: 400; transition: all 0.2s ease; outline: none; font-family: inherit; color: var(--text-input); background-color: var(--bg-input); box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+        .dark .form-control { box-shadow: inset 0 1px 2px rgba(0,0,0,0.2); border: 1px solid rgba(255,255,255,0.1); background-color: rgba(0,0,0,0.2); }
+        .form-control:hover { border-color: var(--primary); }
+        .form-control.error { border-color: #ef4444; box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.12); }
+        .field-error { color: #dc2626; font-size: 0.78rem; font-weight: 600; line-height: 1.4; }
+        .dark .form-control:hover { border-color: var(--primary-hover); }
+        .form-control:focus { border-color: var(--primary); box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.15), 0 1px 2px rgba(0,0,0,0.05); background-color: var(--bg-modal); }
+        .dark .form-control:focus { border-color: var(--primary); box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.2), inset 0 1px 2px rgba(0,0,0,0.2); background-color: var(--bg-card); }
+        .form-control::placeholder { color: var(--text-muted); opacity: 0.7; font-weight: 400; }
+        textarea.form-control { resize: vertical; min-height: 120px; line-height: 1.6; }
+
+        .notification-container { position: fixed; top: 80px; right: 24px; z-index: 1000; display: flex; flex-direction: column; gap: 12px; }
+        .notification-toast { width: 350px; background: var(--bg-modal); border-radius: 16px; padding: 16px; box-shadow: var(--shadow-lg); border: 1px solid var(--border-modal); display: flex; gap: 12px; align-items: flex-start; animation: slideInRight 0.4s cubic-bezier(0.16, 1, 0.3, 1); backdrop-filter: blur(16px); }
+        .notification-icon { flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+        .notification-icon.success { background: rgba(34, 197, 94, 0.1); color: #22c55e; }
+        .notification-icon.update { background: rgba(99, 102, 241, 0.1); color: #6366f1; }
+        .notification-icon.delete { background: rgba(239, 68, 68, 0.1); color: #ef4444; }
+        .notification-content h4 { margin: 0 0 4px 0; font-size: 0.9rem; font-weight: 700; color: var(--text-strong); }
+        .notification-content p { margin: 0; font-size: 0.85rem; color: var(--text-muted); }
+        @keyframes slideInRight { from { opacity: 0; transform: translateX(100%); } to { opacity: 1; transform: translateX(0); } }
+
+        .loading-container { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 60px 0; color: var(--primary); gap: 12px; font-weight: 600; }
+        .empty-state { text-align: center; padding: 60px 20px; color: var(--text-muted); }
+        .empty-state-icon { margin-bottom: 16px; opacity: 0.5; color: var(--text-muted); }
+        
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes slideUp { from { opacity: 0; transform: translateY(20px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        .loading-spin { animation: spin 1s linear infinite; }
+        
+        .sidebar-search-container { padding: 0 24px 20px; display: flex; flex-direction: column; gap: 12px; }
+        .sidebar-search { position: relative; display: flex; align-items: center; }
+        .sidebar-search input { width: 100%; padding: 10px 14px 10px 38px; border-radius: 12px; border: 1px solid var(--border-card); background: var(--bg-input); color: var(--text-strong); font-size: 0.85rem; transition: all 0.3s; box-shadow: inset 0 1px 2px rgba(0,0,0,0.05); }
+        .dark .sidebar-search input { box-shadow: inset 0 1px 2px rgba(0,0,0,0.2); background: rgba(0,0,0,0.2); border: 1px solid rgba(255,255,255,0.1); }
+        .sidebar-search input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.15); outline: none; background: var(--bg-card); }
+        .dark .sidebar-search input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.25); background: rgba(0,0,0,0.4); }
+        .sidebar-search input::placeholder { color: var(--text-muted); opacity: 0.7; }
+        .sidebar-search-icon { position: absolute; left: 12px; color: var(--text-muted); pointer-events: none; transition: color 0.3s; }
+        .sidebar-search input:focus + .sidebar-search-icon, .sidebar-search input:focus ~ .sidebar-search-icon { color: var(--primary); }
+        
+        .topbar-icon-btn { display: flex; align-items: center; justify-content: center; padding: 8px; border-radius: 50%; border: 1px solid var(--border-card); background: var(--bg-secondary); color: var(--text-secondary); cursor: pointer; transition: all 0.3s; position: relative; box-shadow: inset 0 1px 2px 0 rgba(0,0,0,0.05); }
+        .topbar-icon-btn:hover { background: var(--bg-secondary-hover); color: var(--text-strong); transform: scale(1.1); }
+        .topbar-action-badge { position: absolute; top: -4px; right: -4px; width: 18px; height: 18px; background: #ef4444; border-radius: 50%; box-shadow: 0 0 0 2px var(--bg-topbar); color: white; font-size: 10px; font-weight: bold; display: flex; align-items: center; justify-content: center; }
+
+        .notification-dropdown { position: absolute; top: 100%; right: 0; margin-top: 12px; width: 320px; background: var(--bg-modal); border: 1px solid var(--border-card); border-radius: 16px; box-shadow: var(--shadow-lg); z-index: 100; overflow: hidden; backdrop-filter: blur(16px); }
+        .notification-dropdown-header { display: flex; justify-content: space-between; align-items: center; padding: 16px; border-bottom: 1px solid var(--border-card); }
+        .notification-dropdown-header h4 { margin: 0; font-size: 1rem; color: var(--text-strong); font-weight: 700; }
+        .notification-dropdown-header button { background: none; border: none; color: var(--primary); font-size: 0.8rem; cursor: pointer; padding: 0; font-weight: 600; }
+        .notification-dropdown-header button:hover { text-decoration: underline; }
+        .notification-dropdown-body { max-height: 300px; overflow-y: auto; }
+        .notification-item { padding: 12px 16px; border-bottom: 1px solid var(--border-card); font-size: 0.85rem; color: var(--text-main); transition: background 0.2s; }
+        .notification-item:last-child { border-bottom: none; }
+        .notification-item.unread { background: rgba(99, 102, 241, 0.05); border-left: 3px solid var(--primary); }
+        .notification-item p { margin: 0 0 4px 0; line-height: 1.4; }
+        .notification-item .time { font-size: 0.75rem; color: var(--text-muted); }
+        .empty-notif { padding: 24px; text-align: center; color: var(--text-muted); font-size: 0.85rem; margin: 0; }
+        @media (max-width: 900px) {
+          .table-toolbar { grid-template-columns: 1fr; }
+          .table-toolbar-summary { text-align: left; }
+        }
+      `}</style>
+
+      {/* SIDEBAR */}
+      <div className={`sidebar ${!isSidebarOpen ? 'closed' : ''}`}>
+        <div className="sidebar-logo">
+          <div className="sidebar-logo-icon">
+            <BPSLogoSmall />
+          </div>
+          <div>
+            <span>BPS</span>
+            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: '400', marginTop: '2px' }}>Dashboard</div>
+          </div>
+        </div>
+        
+        <div className="sidebar-search-container">
+          <div className="sidebar-search">
+            <Search size={16} className="sidebar-search-icon" />
+            <input type="text" placeholder="Cari menu..." />
+          </div>
+        </div>
+
+        <div className="menu-section">OVERVIEW</div>
+        <MenuItem icon={<LayoutDashboard size={18}/>} label="Dashboard" active={activeMenu === 'Dashboard'} onClick={() => setActiveMenu('Dashboard')} />
+        
+        {(role === 'admin' || role === 'user') && (
+          <>
+            <div className="menu-section">Manajemen Data</div>
+            <MenuItem icon={<Users size={18}/>} label="Customer" active={activeMenu === 'Customer'} onClick={() => setActiveMenu('Customer')} />
+            <MenuItem icon={<Package size={18}/>} label="Supplier" active={activeMenu === 'Supplier'} onClick={() => setActiveMenu('Supplier')} />
+          </>
+        )}
+        
+        <div className="menu-section">Manajemen</div>
+        {(role === 'supplier') && (
+            <MenuItem icon={<Package size={18}/>} label="Portal Mitra" active={activeMenu === 'Portal Mitra'} onClick={() => setActiveMenu('Portal Mitra')} />
+        )}
+        {(role === 'customer') && (
+            <MenuItem icon={<ShoppingCart size={18}/>} label="Portal Pelanggan" active={activeMenu === 'Portal Pelanggan'} onClick={() => setActiveMenu('Portal Pelanggan')} />
+        )}
+        {(role === 'admin' || role === 'customer' || role === 'user') && (
+            <MenuItem icon={<FileText size={18}/>} label="Faktur" active={activeMenu === 'Faktur'} onClick={() => setActiveMenu('Faktur')} />
+        )}
+        {(role === 'admin' || role === 'user') && (
+            <MenuItem icon={<Factory size={18}/>} label="Produksi" active={activeMenu === 'Produksi'} onClick={() => setActiveMenu('Produksi')} />
+        )}
+        {(role === 'admin' || role === 'user') && (
+            <MenuItem icon={<Package size={18}/>} label="Bahan Baku" active={activeMenu === 'Bahan Baku'} onClick={() => setActiveMenu('Bahan Baku')} />
+        )}
+        {(role === 'admin' || role === 'user') && (
+            <MenuItem icon={<ClipboardList size={18}/>} label="Detail Produksi" active={activeMenu === 'Detail Produksi'} onClick={() => setActiveMenu('Detail Produksi')} />
+        )}
+        {(role === 'admin' || role === 'user') && (
+            <MenuItem icon={<Send size={18}/>} label="Penerbitan" active={activeMenu === 'Penerbitan'} onClick={() => setActiveMenu('Penerbitan')} />
+        )}
+        {(role === 'admin' || role === 'supplier' || role === 'user') && (
+            <MenuItem icon={<ShoppingCart size={18}/>} label="Pembelian" active={activeMenu === 'Pembelian'} onClick={() => setActiveMenu('Pembelian')} />
+        )}
+        {(role === 'admin' || role === 'user') && (
+            <MenuItem icon={<ClipboardList size={18}/>} label="Operasional" active={activeMenu === 'Operasional'} onClick={() => setActiveMenu('Operasional')} />
+        )}
+        {(role === 'admin' || role === 'customer' || role === 'user') && (
+            <MenuItem icon={<Truck size={18}/>} label="Pengiriman" active={activeMenu === 'Pengiriman'} onClick={() => setActiveMenu('Pengiriman')} />
+        )}
+        
+        {(role === 'admin' || role === 'user' || role === 'customer') && (
+            <div className="menu-section">Administrasi</div>
+        )}
+        {(role === 'admin' || role === 'user') && (
+            <MenuItem icon={<FileText size={18}/>} label="Memo" active={activeMenu === 'Memo'} onClick={() => setActiveMenu('Memo')} />
+        )}
+        {(role === 'admin' || role === 'customer' || role === 'user') && (
+            <MenuItem icon={<Send size={18}/>} label="Surat Jalan" active={activeMenu === 'Surat Jalan'} onClick={() => setActiveMenu('Surat Jalan')} />
+        )}
+        {(role === 'admin') && (
+          <>
+            <MenuItem icon={<BarChart3 size={18}/>} label="Rekapan" active={activeMenu === 'Rekapan'} onClick={() => setActiveMenu('Rekapan')} />
+            <MenuItem icon={<Info size={18}/>} label="Upload Excel" active={activeMenu === 'Upload Excel'} onClick={() => setActiveMenu('Upload Excel')} />
+            <MenuItem icon={<Trash2 size={18}/>} label="Trash" active={activeMenu === 'Trash'} onClick={() => setActiveMenu('Trash')} />
+            <MenuItem icon={<Shield size={18}/>} label="Pengguna" active={activeMenu === 'Pengguna'} onClick={() => setActiveMenu('Pengguna')} />
+          </>
+        )}
+
+      </div>
+
+      {/* CONTENT */}
+      <div className={`main-content ${!isSidebarOpen ? 'expanded' : ''}`}>
+        <div className="topbar">
+          <div className="topbar-left">
+            <button className="btn-menu" onClick={() => setIsSidebarOpen(!isSidebarOpen)} title="Toggle Menu">
+              <Menu size={24} />
+            </button>
+            <div className="topbar-title">PT. Bintang Plastik <span style={{ color: 'var(--primary)', marginLeft: '4px' }}>Sempurna</span></div>
+          </div>
+          <div className="topbar-actions">
+            <div style={{ position: 'relative' }}>
+              <button className="topbar-icon-btn" onClick={() => setShowNotificationDropdown(!showNotificationDropdown)} title="Notifikasi">
+                 <Bell size={18} />
+                 {unreadCount > 0 && <span className="topbar-action-badge">{unreadCount > 9 ? '9+' : unreadCount}</span>}
+              </button>
+              
+              {showNotificationDropdown && (
+                <div className="notification-dropdown">
+                  <div className="notification-dropdown-header">
+                    <h4>Notifikasi</h4>
+                    {unreadCount > 0 && (
+                      <button onClick={() => {
+                          setNotifications(prev => prev.map(n => ({...n, read: true})));
+                          setUnreadCount(0);
+                      }}>Tandai dibaca</button>
+                    )}
+                  </div>
+                  <div className="notification-dropdown-body">
+                    {notifications.length > 0 ? notifications.map(notif => (
+                      <div key={notif.id} className={`notification-item ${!notif.read ? 'unread' : ''}`}>
+                         <p><strong>{notif.module}</strong>: {notif.message}</p>
+                         <span className="time">{new Date(notif.time).toLocaleTimeString()}</span>
+                         <span className="time">{formatRelativeTime(notif.time)}</span>
+                      </div>
+                    )) : <p className="empty-notif">Belum ada notifikasi baru</p>}
+                  </div>
+                </div>
+              )}
+            </div>
+            <button className="topbar-icon-btn" onClick={() => setActiveMenu('Pengaturan')} title="Pengaturan">
+               <Settings size={18} />
+            </button>
+            <div style={{ width: '1px', height: '24px', background: 'var(--border-card)', margin: '0 4px' }}></div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'var(--bg-secondary)', padding: '4px 12px', borderRadius: '12px', border: '1px solid var(--border-card)' }}>
+               <Users size={16} style={{ color: 'var(--text-muted)' }} />
+               <span style={{ color: 'var(--text-strong)', fontWeight: '600', fontSize: '0.875rem', textTransform: 'capitalize' }}>
+                 {role}
+               </span>
+            </div>
+            <button onClick={toggleTheme} className="theme-toggle" title={`Ganti ke mode ${theme === 'light' ? 'gelap' : 'terang'}`}>
+              {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
+            </button>
+            <div className="topbar-subtitle" style={{ background: profilePhoto ? 'transparent' : 'var(--primary)', color: 'white', width: '36px', height: '36px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', fontSize: '1.2rem', flexShrink: 0, overflow: 'hidden', border: profilePhoto ? '2px solid var(--border-card)' : 'none' }} title={userEmail || role.toUpperCase()}>
+              {profilePhoto ? (
+                <img src={api.defaults.baseURL ? api.defaults.baseURL.replace('/api', '') + profilePhoto : `http://localhost:5000${profilePhoto}`} alt="Profile" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              ) : (
+                <span style={{ display: 'inline-block' }} className="user-name">
+                  {(userEmail || role).toUpperCase().charAt(0)}
+                </span>
+              )}
+            </div>
+            <button className="topbar-icon-btn" style={{ marginLeft: '4px', background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', borderColor: 'transparent' }} onClick={() => { localStorage.removeItem('token'); localStorage.removeItem('userEmail'); navigate('/login'); }} title="Keluar">
+               <LogOut size={18} />
+            </button>
+          </div>
+        </div>
+
+        <div className="page-header">
+          <div>
+            <h2 className="page-title">{activeMenu}</h2>
+            {activeMenu !== 'Dashboard' && activeMenu !== 'Pengaturan' && activeMenu !== 'Pengguna' && (
+              <p className="page-subtitle">
+                <span className="badge">Table: tb_{getEndpoint(activeMenu).replace('-', '_')}</span>
+                Total {displayData.length} records found
+              </p>
+            )}
+          </div>
+          {activeMenu !== 'Dashboard' && activeMenu !== 'Pengaturan' && activeMenu !== 'Pengguna' && (role === 'admin' || role === 'user') && (
+            <div className="page-actions" style={{ display: 'flex', gap: '12px' }}>
+              <button 
+                className="btn btn-secondary"
+                onClick={() => setShowReportModal(true)} 
+                style={{ color: '#3b82f6', borderColor: '#bfdbfe', background: 'rgba(59, 130, 246, 0.1)' }}
+              >
+                <FileOutput size={18} /> Cetak Laporan
+              </button>
+              {role === 'admin' && (
+                <>
+                  {isSelectionMode ? (
+                    <>
+                      {selectedItems.length > 0 && (
+                        <>
+                          <button 
+                            className="btn btn-secondary"
+                            onClick={handlePrintSelected}
+                            style={{ color: '#10b981', borderColor: '#a7f3d0', background: 'rgba(16, 185, 129, 0.1)' }}
+                          >
+                            <Printer size={18} /> Cetak Terpilih ({selectedItems.length})
+                          </button>
+                          <button 
+                            className="btn btn-secondary"
+                            onClick={handleBulkDelete}
+                            style={{ color: '#ef4444', borderColor: '#fca5a5', background: 'rgba(239, 68, 68, 0.1)' }}
+                          >
+                            <Trash2 size={18} /> Hapus Terpilih ({selectedItems.length})
+                          </button>
+                        </>
+                      )}
+                      <button 
+                        className="btn btn-secondary"
+                        onClick={() => {
+                          setIsSelectionMode(false);
+                          setSelectedItems([]);
+                        }}
+                      >
+                        <X size={18} /> Batal Pilih
+                      </button>
+                    </>
+                  ) : (
+                    <button 
+                      className="btn btn-secondary"
+                      onClick={() => setIsSelectionMode(true)} 
+                    >
+                      <CheckCircle size={18} /> Pilih Data
+                    </button>
+                  )}
+                  <button 
+                    className="btn btn-primary"
+                    onClick={() => {
+                      setEditId(null);
+                      setFormData({});
+                      setFormErrors({});
+                      setShowModal(true);
+                    }} 
+                  >
+                    <Plus size={18} /> Tambah Data
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+
+        {activeMenu === 'Dashboard' ? ( 
+          <Dashboard role={role} userEmail={userEmail} />
+        ) : activeMenu === 'Portal Mitra' ? (
+          <PortalSupplier userEmail={userEmail} />
+        ) : activeMenu === 'Portal Pelanggan' ? (
+          <PortalCustomer userEmail={userEmail} />
+        ) : activeMenu === 'Pengaturan' ? (
+          <SettingsView theme={theme} toggleTheme={toggleTheme} />
+        ) : activeMenu === 'Pengguna' ? (
+          <UsersManagement />
+        ) : activeMenu === 'Upload Excel' ? (
+          <div className="card" style={{ padding: '40px', maxWidth: '800px', margin: '0 auto' }}>
+            <div style={{ textAlign: 'center', marginBottom: '32px' }}>
+               <Info size={48} style={{ color: 'var(--primary)', marginBottom: '16px' }} />
+               <h3 style={{ fontSize: '1.5rem', fontWeight: 800, margin: '0 0 8px 0', color: 'var(--text-strong)' }}>Upload Data Excel</h3>
+               <p style={{ color: 'var(--text-muted)', margin: 0 }}>Sinkronisasikan data lama Anda menggunakan format Excel (.xlsx)</p>
+            </div>
+            
+            <form onSubmit={handleUpload} style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+               <div className="form-group">
+                 <label className="form-label">Tujuan Tabel Database</label>
+                 <select 
+                   className="form-control" 
+                   value={uploadType} 
+                   onChange={(e) => setUploadType(e.target.value)}
+                 >
+                   <option value="pembelian_bahan">Pembelian Bahan</option>
+                   <option value="bahan_baku">Bahan Baku</option>
+                   <option value="detail_produksi">Detail Produksi</option>
+                   <option value="surat_jalan">Surat Jalan</option>
+                   <option value="penerbitan_faktur">Penerbitan Faktur</option>
+                  <option value="faktur">Faktur</option>
+                   <option value="pengiriman">Pengiriman</option>
+                   <option value="operasional">Operasional</option>
+                   <option value="customer">Customer</option>
+                   <option value="supplier">Supplier</option>
+                   <option value="memo">Memo</option>
+                   <option value="rekapan">Rekapan</option>
+                 </select>
+               </div>
+               
+               <div className="form-group">
+                 <label className="form-label">Pilih File (.xlsx)</label>
+                 <input 
+                   type="file" 
+                   id="excel-file-input"
+                   accept=".xlsx, .xls" 
+                   className="form-control" 
+                   onChange={handleFileChange}
+                   style={{ padding: '10px 14px' }}
+                 />
+                 <small style={{ color: 'var(--text-muted)', marginTop: '4px' }}>
+                   Pastikan format kolom Excel sesuai dengan yang telah ditentukan. Data akan dimulai dari baris ke-4.
+                 </small>
+               </div>
+               
+               {previewData && previewHeaders.length > 0 && (
+                 <div className="form-group" style={{ marginTop: '8px' }}>
+                   <label className="form-label">Pratinjau Data (5 Baris Pertama)</label>
+                   <div style={{ overflowX: 'auto', border: '1px solid var(--border-card)', borderRadius: '12px', background: 'var(--bg-card)' }}>
+                     <table style={{ minWidth: '100%', fontSize: '0.8rem', borderCollapse: 'collapse' }}>
+                       <thead>
+                         <tr>
+                           {previewHeaders.map((header, idx) => (
+                             <th key={idx} style={{ padding: '12px', background: 'var(--bg-th)', color: 'var(--text-th)', whiteSpace: 'nowrap', borderBottom: '2px solid var(--border-card)' }}>{header}</th>
+                           ))}
+                         </tr>
+                       </thead>
+                       <tbody>
+                         {previewData.map((row, rowIndex) => (
+                           <tr key={rowIndex}>
+                             {previewHeaders.map((_, colIndex) => (
+                               <td key={colIndex} style={{ padding: '12px', borderBottom: '1px solid var(--border-td)', whiteSpace: 'nowrap', color: 'var(--text-main)' }}>
+                                 {row[colIndex] !== undefined && row[colIndex] !== null ? String(row[colIndex]) : '-'}
+                               </td>
+                             ))}
+                           </tr>
+                         ))}
+                       </tbody>
+                     </table>
+                   </div>
+                 </div>
+               )}
+
+               {uploadResult && (
+                 <div style={{ 
+                   padding: '16px', 
+                   borderRadius: '12px', 
+                   background: uploadResult.type === 'success' ? 'rgba(34, 197, 94, 0.1)' : 'rgba(239, 68, 68, 0.1)',
+                   border: `1px solid ${uploadResult.type === 'success' ? 'rgba(34, 197, 94, 0.2)' : 'rgba(239, 68, 68, 0.2)'}`,
+                   color: uploadResult.type === 'success' ? '#16a34a' : '#dc2626'
+                 }}>
+                   {uploadResult.type === 'success' ? (
+                     <div>
+                       <strong>Berhasil!</strong> {uploadResult.data.message}.<br/>
+                       <span style={{ fontSize: '0.9em' }}>Data berhasil dimasukkan: {uploadResult.data.success} baris.</span><br/>
+                       {uploadResult.data.failed > 0 && <span style={{ fontSize: '0.9em' }}>Data gagal dimasukkan: {uploadResult.data.failed} baris.</span>}
+                     </div>
+                   ) : (
+                     <div>
+                       <strong>Gagal!</strong> {uploadResult.message}
+                     </div>
+                   )}
+                 </div>
+               )}
+               
+               <button 
+                 type="submit" 
+                 className="btn btn-primary" 
+                 disabled={uploading || !uploadFile}
+                 style={{ padding: '14px', fontSize: '1rem', marginTop: '8px', opacity: (uploading || !uploadFile) ? 0.7 : 1 }}
+               >
+                 {uploading ? (
+                   <><Loader2 size={18} className="loading-spin" /> Memproses Data...</>
+                 ) : (
+                   <><Info size={18} /> Upload dan Sinkronisasi</>
+                 )}
+               </button>
+            </form>
+          </div>
+        ) : activeMenu === 'Trash' ? (
+          <div className="card">
+            {loading ? (
+              <div className="loading-container">
+                <Loader2 size={32} className="loading-spin" />
+                Memuat Data...
+              </div>
+            ) : (
+              <div className="table-container">
+                <table>
+                  <thead>
+                    <tr>
+                      {isSelectionMode && (
+                        <th style={{ width: '40px' }}>
+                          <input 
+                            type="checkbox" 
+                            onChange={handleSelectAll} 
+                            checked={data.length > 0 && selectedItems.length === data.length}
+                            style={{ cursor: 'pointer' }}
+                          />
+                        </th>
+                      )}
+                      <th>NO</th>
+                      <th>MODUL</th>
+                      <th>ORIGINAL ID</th>
+                      <th>TANGGAL DIHAPUS</th>
+                      <th>PREVIEW DATA</th>
+                      <th style={{ textAlign: 'right' }}>AKSI</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.length > 0 ? data.map((item, index) => (
+                      <tr key={item.id} style={{ backgroundColor: selectedItems.includes(item.id) ? 'var(--bg-badge)' : 'transparent' }}>
+                        {isSelectionMode && (
+                          <td>
+                            <input 
+                              type="checkbox" 
+                              checked={selectedItems.includes(item.id)} 
+                              onChange={(e) => handleSelect(e, item.id)}
+                              style={{ cursor: 'pointer' }}
+                            />
+                          </td>
+                        )}
+                        <td style={{ color: 'var(--text-muted)' }}>{index + 1}</td>
+                        <td><span className="badge">{item.module_name}</span></td>
+                        <td>{item.original_id}</td>
+                        <td>{formatDeletedAt(item.deleted_at)}</td>
+                        <td style={{ maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                           {formatTrashPreview(item.data)}
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                            <button onClick={async () => {
+                                if(window.confirm('Restore data ini?')) {
+                                    try { await api.post(`/trash/${item.id}/restore`); addToast({ module: 'Trash', action: 'create', message: 'Data berhasil direstore.' }); fetchData(); } 
+                                    catch(e) { addToast({ module: 'Trash', action: 'delete', message: e.response?.data?.message || 'Gagal restore data.' }); }
+                                }
+                            }} className="btn btn-icon btn-edit" title="Restore" style={{ backgroundColor: 'rgba(34, 197, 94, 0.1)', color: '#22c55e' }}>
+                              <RotateCcw size={16} />
+                            </button>
+                            <button onClick={async () => {
+                                if(window.confirm('Hapus permanen? Data tidak bisa dikembalikan.')) {
+                                    try { await api.delete(`/trash/${item.id}`); addToast({ module: 'Trash', action: 'delete', message: 'Data berhasil dihapus permanen.' }); fetchData(); } 
+                                    catch(e) { addToast({ module: 'Trash', action: 'delete', message: e.response?.data?.message || 'Gagal hapus permanen.' }); }
+                                }
+                            }} className="btn btn-icon btn-delete" title="Hapus Permanen">
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    )) : (
+                      <tr>
+                        <td colSpan={isSelectionMode ? 7 : 6}>
+                          <div className="empty-state">
+                             <Trash2 size={48} className="empty-state-icon" />
+                             <h3 style={{ margin: '0 0 8px 0', color: 'var(--text-strong)' }}>Trash Kosong</h3>
+                             <p style={{ margin: 0 }}>Tidak ada data yang baru saja dihapus.</p>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="card">
+            {loading ? (
+              <div className="loading-container">
+                <Loader2 size={32} className="loading-spin" />
+                Memuat Data...
+              </div>
+            ) : (
+              <>
+                <div className="table-toolbar">
+                  <input
+                    className="form-control"
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={`Cari data ${activeMenu.toLowerCase()}...`}
+                  />
+                  {statusField ? (
+                    <select className="form-control" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                      <option value="">Semua status</option>
+                      {statusOptions.map((status) => (
+                        <option key={status} value={status}>{status}</option>
+                      ))}
+                    </select>
+                  ) : <div />}
+                  {hasMonthField ? (
+                    <select className="form-control" value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)}>
+                      <option value="">Semua bulan</option>
+                      {['JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI', 'JULI', 'AGUSTUS', 'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DESEMBER'].map((month) => (
+                        <option key={month} value={month}>{month}</option>
+                      ))}
+                    </select>
+                  ) : <div />}
+                  <div className="table-toolbar-summary">
+                    {displayData.length} dari {baseRoleData.length} data
+                  </div>
+                </div>
+                <div className="table-container">
+                  <table>
+                  <thead>
+                    <tr>
+                      {isSelectionMode && (
+                        <th style={{ width: '40px' }}>
+                          <input 
+                            type="checkbox" 
+                            onChange={handleSelectAll} 
+                            checked={displayData.length > 0 && selectedItems.length === displayData.length}
+                            style={{ cursor: 'pointer' }}
+                          />
+                        </th>
+                      )}
+                      <th>NO</th>
+                      {formFields.map((field, i) => (
+                        <th key={i}>
+                          <button type="button" className="sortable-th" onClick={() => handleSort(field.name)}>
+                            {field.label}
+                            {sortConfig.field === field.name && <span>{sortConfig.direction === 'asc' ? 'A-Z' : 'Z-A'}</span>}
+                          </button>
+                        </th>
+                      ))}
+                      {(role === 'admin' || role === 'user' || (role === 'customer' && (activeMenu === 'Surat Jalan' || activeMenu === 'Pengiriman' || activeMenu === 'Operasional' || activeMenu === 'Faktur' || activeMenu === 'Penerbitan' || activeMenu === 'Pembelian' || activeMenu === 'Memo' || activeMenu === 'Rekapan'))) && <th style={{ textAlign: 'right' }}>AKSI</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {displayData.length > 0 ? displayData.map((item, index) => (
+                      <tr key={item.id || index} style={{ backgroundColor: selectedItems.includes(item.id) ? 'var(--bg-badge)' : 'transparent' }}>
+                        {isSelectionMode && (
+                          <td>
+                            <input 
+                              type="checkbox" 
+                              checked={selectedItems.includes(item.id)} 
+                              onChange={(e) => handleSelect(e, item.id)}
+                              style={{ cursor: 'pointer' }}
+                            />
+                          </td>
+                        )}
+                        <td style={{ color: 'var(--text-muted)' }}>{index + 1}</td>
+                        {formFields.map((field, i) => (
+                          <td key={i}>
+                            {item[field.name] !== null && item[field.name] !== undefined && item[field.name] !== "" ? (
+                              <span className={field.name.includes('status') || field.name.includes('sisa') ? "badge" : ""}>
+                                 {String(item[field.name])}
+                              </span>
+                            ) : <span style={{ color: 'var(--border-input)' }}>-</span>}
+                          </td>
+                        ))}
+                        {(role === 'admin' || role === 'user' || (role === 'customer' && (activeMenu === 'Surat Jalan' || activeMenu === 'Pengiriman'))) && (
+                          <td style={{ textAlign: 'right' }}>
+                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                              {activeMenu === 'Surat Jalan' && (
+                                <button onClick={() => handlePrint(item)} className="btn btn-icon btn-print" title="Cetak PDF" style={{ backgroundColor: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6' }}>
+                                  <Printer size={16} />
+                                </button>
+                              )}
+                              {activeMenu === 'Pengiriman' && (
+                                <button onClick={() => handlePrintPengiriman(item)} className="btn btn-icon btn-print" title="Cetak PDF" style={{ backgroundColor: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6' }}>
+                                  <Printer size={16} />
+                                </button>
+                              )}
+                              {role === 'customer' && activeMenu === 'Pengiriman' && (item.status === 'Dalam Perjalanan' || item.status === 'Sedang Terkirim') && (
+                                <button 
+                                  onClick={async () => {
+                                    if(window.confirm('Apakah Anda yakin sudah menerima barang ini?')) {
+                                      try {
+                                        await api.put(`/pengiriman/${item.id}`, { status: 'Terkirim' });
+                                        addToast({ module: 'Pengiriman', action: 'update', message: 'Pengiriman berhasil dikonfirmasi diterima.' });
+                                        fetchData();
+                                      } catch (err) {
+                                        addToast({ module: 'Pengiriman', action: 'delete', message: 'Gagal melakukan konfirmasi.' });
+                                      }
+                                    }
+                                  }} 
+                                  className="btn btn-icon" 
+                                  title="Konfirmasi Terima Barang" 
+                                  style={{ backgroundColor: 'rgba(16, 185, 129, 0.1)', color: '#10b981' }}
+                                >
+                                  <CheckCircle size={16} />
+                                </button>
+                              )}
+                              {(role === 'admin' || role === 'user') && activeMenu === 'Operasional' && (
+                                <button onClick={() => handlePrintOperasional(item)} className="btn btn-icon btn-print" title="Cetak PDF" style={{ backgroundColor: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6' }}>
+                                  <Printer size={16} />
+                                </button>
+                              )}
+                              {(role === 'admin' || role === 'user' || role === 'customer') && activeMenu === 'Faktur' && (
+                                <button onClick={() => handlePrintFaktur(item)} className="btn btn-icon btn-print" title="Cetak PDF" style={{ backgroundColor: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6' }}>
+                                  <Printer size={16} />
+                                </button>
+                              )}
+                              {(role === 'admin' || role === 'user' || role === 'customer') && activeMenu === 'Penerbitan' && (
+                                <button onClick={() => handlePrintFaktur(item)} className="btn btn-icon btn-print" title="Cetak PDF" style={{ backgroundColor: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6' }}>
+                                  <Printer size={16} />
+                                </button>
+                              )}
+                              {(role === 'admin' || role === 'user' || role === 'supplier') && activeMenu === 'Pembelian' && (
+                                <button onClick={() => handlePrintPembelian(item)} className="btn btn-icon btn-print" title="Cetak PDF" style={{ backgroundColor: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6' }}>
+                                  <Printer size={16} />
+                                </button>
+                              )}
+                              {(role === 'admin' || role === 'user') && activeMenu === 'Memo' && (
+                                <button onClick={() => handlePrintMemo(item)} className="btn btn-icon btn-print" title="Cetak PDF" style={{ backgroundColor: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6' }}>
+                                  <Printer size={16} />
+                                </button>
+                              )}
+                              {role === 'admin' && activeMenu === 'Rekapan' && (
+                                <button onClick={() => handlePrintRekapan(item)} className="btn btn-icon btn-print" title="Cetak PDF" style={{ backgroundColor: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6' }}>
+                                  <Printer size={16} />
+                                </button>
+                              )}
+                              {role === 'admin' && (
+                                <>
+                                  <button onClick={() => handleEdit(item)} className="btn btn-icon btn-edit" title="Edit">
+                                    <Edit size={16} />
+                                  </button>
+                                  <button onClick={() => handleDelete(item.id)} className="btn btn-icon btn-delete" title="Hapus">
+                                    <Trash2 size={16} />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                    )) : (
+                      <tr>
+                        <td colSpan={formFields.length + 2}>
+                          <div className="empty-state">
+                             <Search size={48} className="empty-state-icon" />
+                             <h3 style={{ margin: '0 0 8px 0', color: 'var(--text-strong)' }}>{baseRoleData.length > 0 ? 'Data tidak ditemukan' : 'Belum ada data'}</h3>
+                             <p style={{ margin: 0 }}>{baseRoleData.length > 0 ? 'Coba ubah kata kunci atau filter yang aktif.' : `Data ${activeMenu} masih kosong. Silakan tambah data baru.`}</p>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* MODAL */}
+      {showModal && (
+        <div className="modal-overlay">
+          <div className="modal-content">
+            <div className="modal-header">
+              <h3>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '48px', height: '48px', background: 'var(--bg-secondary)', borderRadius: '12px', color: 'var(--primary)' }}>
+                  {editId ? <Edit size={24} /> : <Plus size={24} />}
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                   <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Formulir</span>
+                   <span style={{ fontSize: '1.25rem' }}>{editId ? 'Edit Data' : 'Tambah Data'} <span style={{ color: 'var(--primary)' }}>{activeMenu}</span></span>
+                </div>
+              </h3>
+              <button className="modal-close" onClick={() => setShowModal(false)} title="Tutup Modal">
+                <X size={20} strokeWidth={2.5} />
+              </button>
+            </div>
+            
+            <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
+              <div className="modal-body">
+                {formFields.map((field) => (
+                  <div key={field.name} className={`form-group ${field.type === 'textarea' ? 'full-width' : ''}`}>
+                    <label className="form-label">
+                      {field.label}
+                      {getRequiredFields(activeMenu).includes(field.name) && <span style={{ color: '#ef4444' }}>*</span>}
+                    </label>
+                    {field.type === 'textarea' ? (
+                      <textarea 
+                        className={`form-control ${formErrors[field.name] ? 'error' : ''}`}
+                        placeholder={`Tuliskan ${field.label.toLowerCase()} di sini...`}
+                        value={formData[field.name] || ''}
+                        onChange={(e) => {
+                          setFormData({...formData, [field.name]: e.target.value});
+                          setFormErrors(prev => ({ ...prev, [field.name]: '' }));
+                        }} 
+                      />
+                    ) : field.type === 'select' ? (
+                      <select
+                        className={`form-control ${formErrors[field.name] ? 'error' : ''}`}
+                        value={formData[field.name] || ''}
+                        onChange={(e) => {
+                          setFormData({...formData, [field.name]: e.target.value});
+                          setFormErrors(prev => ({ ...prev, [field.name]: '' }));
+                        }} 
+                      >
+                        {(() => {
+                          const options = field.options || [];
+                          const currentValue = formData[field.name] || '';
+                          const visibleOptions = currentValue && !options.includes(currentValue)
+                            ? [currentValue, ...options]
+                            : options;
+
+                          return visibleOptions.map((opt, idx) => (
+                            <option key={idx} value={opt}>{opt || `-- Pilih ${field.label} --`}</option>
+                          ));
+                        })()}
+                      </select>
+                    ) : isCurrencyField(field) ? (
+                      <input 
+                        type="text" 
+                        inputMode="numeric"
+                        className={`form-control ${formErrors[field.name] ? 'error' : ''}`}
+                        placeholder="Rp 0"
+                        value={formatRupiahInput(formData[field.name])}
+                        onChange={(e) => {
+                          setFormData({...formData, [field.name]: parseCurrencyInput(e.target.value)});
+                          setFormErrors(prev => ({ ...prev, [field.name]: '' }));
+                        }} 
+                        readOnly={field.readOnly}
+                        style={field.readOnly ? { background: 'var(--bg-secondary)', cursor: 'not-allowed' } : {}}
+                      />
+                    ) : (
+                      <input 
+                        type={field.type} 
+                        className={`form-control ${formErrors[field.name] ? 'error' : ''}`}
+                        placeholder={`Masukkan ${field.label.toLowerCase()}...`}
+                        value={formData[field.name] || ''}
+                        onChange={(e) => {
+                          setFormData({...formData, [field.name]: e.target.value});
+                          setFormErrors(prev => ({ ...prev, [field.name]: '' }));
+                        }} 
+                        readOnly={field.readOnly}
+                        style={field.readOnly ? { background: 'var(--bg-secondary)', cursor: 'not-allowed' } : {}}
+                      />
+                    )}
+                    {formErrors[field.name] && <div className="field-error">{formErrors[field.name]}</div>}
+                  </div>
+                ))}
+              </div>
+              <div className="modal-footer">
+                <button type="button" onClick={() => setShowModal(false)} className="btn btn-secondary" style={{ padding: '12px 24px', fontWeight: 700 }}>Batal</button>
+                <button type="submit" className="btn btn-primary" style={{ padding: '12px 24px', fontWeight: 700 }}>
+                  {editId ? 'Simpan Perubahan' : 'Simpan Data Baru'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* REPORT MODAL */}
+      {showReportModal && (
+        <div className="modal-overlay">
+          <div className="modal-content" style={{ maxWidth: '400px' }}>
+            <div className="modal-header">
+              <h3>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '48px', height: '48px', background: 'var(--bg-badge)', borderRadius: '12px', color: 'var(--primary)' }}>
+                  <FileOutput size={24} />
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                   <span style={{ fontSize: '1.25rem' }}>Cetak Laporan</span>
+                </div>
+              </h3>
+              <button className="modal-close" onClick={() => setShowReportModal(false)} title="Tutup">
+                <X size={20} strokeWidth={2.5} />
+              </button>
+            </div>
+            
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '16px', gridTemplateColumns: '1fr' }}>
+              <div className="form-group full-width">
+                <label className="form-label">Pilih Bulan</label>
+                <select 
+                  className="form-control"
+                  value={reportMonth}
+                  onChange={(e) => setReportMonth(e.target.value)}
+                >
+                  <option value="Semua">Semua Bulan (Tahunan)</option>
+                  <option value="JANUARI">Januari</option>
+                  <option value="FEBRUARI">Februari</option>
+                  <option value="MARET">Maret</option>
+                  <option value="APRIL">April</option>
+                  <option value="MEI">Mei</option>
+                  <option value="JUNI">Juni</option>
+                  <option value="JULI">Juli</option>
+                  <option value="AGUSTUS">Agustus</option>
+                  <option value="SEPTEMBER">September</option>
+                  <option value="OKTOBER">Oktober</option>
+                  <option value="NOVEMBER">November</option>
+                  <option value="DESEMBER">Desember</option>
+                </select>
+              </div>
+              <div className="form-group full-width">
+                <label className="form-label">Tahun</label>
+                <input 
+                  type="number"
+                  className="form-control"
+                  value={reportYear}
+                  onChange={(e) => setReportYear(e.target.value)}
+                  placeholder="Misal: 2026"
+                />
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button type="button" onClick={() => setShowReportModal(false)} className="btn btn-secondary">Batal</button>
+              <button type="button" onClick={handleGenerateReport} className="btn btn-primary">
+                <Printer size={18} /> Cetak
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* NOTIFICATION CONTAINER */}
+      <div className="notification-container">
+        {toastNotifications.map(notif => {
+          const iconMap = {
+            create: <CheckCircle size={20} />,
+            update: <Info size={20} />,
+            delete: <XCircle size={20} />
+          };
+          const classMap = {
+            create: 'success',
+            update: 'update',
+            delete: 'delete'
+          };
+          return (
+            <div key={notif.id} className="notification-toast">
+              <div className={`notification-icon ${classMap[notif.action] || 'update'}`}>{iconMap[notif.action] || <Bell size={20} />}</div>
+              <div className="notification-content">
+                <h4>Pembaruan Data: {notif.module}</h4>
+                <p>{notif.message}</p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <CetakSuratJalan ref={printComponentRef} />
+      <CetakPengiriman ref={pengirimanComponentRef} />
+      <CetakOperasional ref={operasionalComponentRef} />
+      <CetakFaktur ref={fakturComponentRef} />
+      <CetakPembelian ref={pembelianComponentRef} />
+      <CetakMemo ref={memoComponentRef} />
+      <CetakRekapan ref={rekapanComponentRef} />
+      <CetakLaporan ref={reportComponentRef} />
+    </div>
+  );
+}
+
+function MenuItem({ icon, label, active, onClick }) {
+  return (
+    <div className={`menu-item ${active ? 'active' : ''}`} onClick={onClick}>
+      {icon}
+      <span>{label}</span>
+    </div>
+  );
+}
+
+export default App;
