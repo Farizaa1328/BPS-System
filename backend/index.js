@@ -314,6 +314,68 @@ const handleGetSelected = (model) => async (req, res) => {
     }
 };
 
+const normalizePayload = (payload) => {
+    const cleanData = { ...payload };
+    Object.keys(cleanData).forEach(key => {
+        if (cleanData[key] === '') cleanData[key] = null;
+    });
+    return cleanData;
+};
+
+const getDetailProduksiUsage = (data) => {
+    const idBahanBaku = data?.id_bahan_baku ? Number(data.id_bahan_baku) : null;
+    const qtyPakai = Number(data?.qty_pakai) || 0;
+    const status = String(data?.status || '').toLowerCase();
+
+    if (!idBahanBaku || qtyPakai <= 0 || status === 'batal') {
+        return { idBahanBaku: null, qtyPakai: 0 };
+    }
+
+    return { idBahanBaku, qtyPakai };
+};
+
+const updateBahanBakuStatus = async (bahan, transaction) => {
+    const stok = Number(bahan.stok) || 0;
+    const currentStatus = bahan.status || 'Aktif';
+
+    if (currentStatus === 'Tidak Aktif') return;
+
+    const nextStatus = stok <= 0 ? 'Habis' : 'Aktif';
+    if (currentStatus !== nextStatus) {
+        await bahan.update({ status: nextStatus }, { transaction });
+    }
+};
+
+const applyBahanBakuStockDelta = async ({ idBahanBaku, delta, transaction }) => {
+    if (!idBahanBaku || !delta) return;
+
+    const bahan = await BahanBaku.findByPk(idBahanBaku, {
+        transaction,
+        lock: transaction.LOCK.UPDATE
+    });
+
+    if (!bahan) {
+        throw new Error(`Bahan baku ID ${idBahanBaku} tidak ditemukan`);
+    }
+
+    const currentStok = Number(bahan.stok) || 0;
+    const nextStok = currentStok + delta;
+
+    if (nextStok < 0) {
+        throw new Error(`Stok ${bahan.nama_bahan || bahan.kode_bahan || `ID ${idBahanBaku}`} tidak cukup. Stok tersedia ${currentStok}, kebutuhan ${Math.abs(delta)}.`);
+    }
+
+    await bahan.update({ stok: nextStok }, { transaction });
+    bahan.stok = nextStok;
+    await updateBahanBakuStatus(bahan, transaction);
+};
+
+const buildDetailProduksiNotification = (action, detail) => {
+    const bahanLabel = detail.nama_bahan || `Bahan ID ${detail.id_bahan_baku || '-'}`;
+    const qtyLabel = detail.qty_pakai ? `${detail.qty_pakai} ${detail.satuan || ''}`.trim() : '0';
+    return `Detail Produksi ${bahanLabel} (${qtyLabel}) berhasil ${action}.`;
+};
+
 // --- MODUL CUSTOMER ---
 app.get('/api/customers', protect, async (req, res) => {
     try { const data = await Customer.findAll(); res.json(data); } 
@@ -400,9 +462,115 @@ app.get('/api/detail-produksi', protect, async (req, res) => {
     catch (error) { res.status(500).json({ message: error.message }); }
 });
 app.post('/api/detail-produksi/selected', protect, handleGetSelected(DetailProduksi));
-app.post('/api/detail-produksi', protect, authorize('admin'), handlePost(DetailProduksi, "Detail Produksi Berhasil Disimpan", "Detail Produksi"));
-app.put('/api/detail-produksi/:id', protect, authorize('admin'), handlePut(DetailProduksi, "Detail Produksi Berhasil Diperbarui", "Detail Produksi"));
-app.delete('/api/detail-produksi/:id', protect, authorize('admin'), handleDelete(DetailProduksi, "Detail Produksi Berhasil Dihapus", "Detail Produksi"));
+app.post('/api/detail-produksi', protect, authorize('admin'), async (req, res) => {
+    try {
+        const { id, createdAt, updatedAt, ...payload } = req.body;
+        const saveData = normalizePayload(payload);
+        const usage = getDetailProduksiUsage(saveData);
+
+        const newData = await db.transaction(async (transaction) => {
+            await applyBahanBakuStockDelta({
+                idBahanBaku: usage.idBahanBaku,
+                delta: -usage.qtyPakai,
+                transaction
+            });
+
+            return await DetailProduksi.create(saveData, { transaction });
+        });
+
+        res.status(201).json({ message: "Detail Produksi Berhasil Disimpan", data: newData });
+        io.emit('data_update', {
+            module: 'Detail Produksi',
+            action: 'create',
+            message: buildDetailProduksiNotification('disimpan dan stok bahan diperbarui', newData),
+            senderRole: req.user ? req.user.role : 'system'
+        });
+    } catch (error) {
+        res.status(400).json({ message: error.message });
+    }
+});
+app.put('/api/detail-produksi/:id', protect, authorize('admin'), async (req, res) => {
+    try {
+        const id = req.params.id;
+        const { id: _, createdAt, updatedAt, ...payload } = req.body;
+        const cleanData = normalizePayload(payload);
+
+        const updatedData = await db.transaction(async (transaction) => {
+            const existingData = await DetailProduksi.findByPk(id, { transaction });
+            if (!existingData) {
+                throw new Error('Data tidak ditemukan');
+            }
+
+            const oldUsage = getDetailProduksiUsage(existingData.toJSON());
+            const newUsage = getDetailProduksiUsage(cleanData);
+
+            await applyBahanBakuStockDelta({
+                idBahanBaku: oldUsage.idBahanBaku,
+                delta: oldUsage.qtyPakai,
+                transaction
+            });
+
+            await applyBahanBakuStockDelta({
+                idBahanBaku: newUsage.idBahanBaku,
+                delta: -newUsage.qtyPakai,
+                transaction
+            });
+
+            await existingData.update(cleanData, { transaction });
+            return existingData;
+        });
+
+        res.status(200).json({ message: "Detail Produksi Berhasil Diperbarui", data: updatedData });
+        io.emit('data_update', {
+            module: 'Detail Produksi',
+            action: 'update',
+            message: buildDetailProduksiNotification('diperbarui dan stok bahan dikoreksi', updatedData),
+            senderRole: req.user ? req.user.role : 'system'
+        });
+    } catch (error) {
+        const status = error.message === 'Data tidak ditemukan' ? 404 : 400;
+        res.status(status).json({ message: error.message });
+    }
+});
+app.delete('/api/detail-produksi/:id', protect, authorize('admin'), async (req, res) => {
+    try {
+        const id = req.params.id;
+
+        const deletedData = await db.transaction(async (transaction) => {
+            const dataToDelete = await DetailProduksi.findByPk(id, { transaction });
+            if (!dataToDelete) {
+                throw new Error('Data tidak ditemukan');
+            }
+
+            const usage = getDetailProduksiUsage(dataToDelete.toJSON());
+            await applyBahanBakuStockDelta({
+                idBahanBaku: usage.idBahanBaku,
+                delta: usage.qtyPakai,
+                transaction
+            });
+
+            await Trash.create({
+                module_name: 'Detail Produksi',
+                original_id: id,
+                data: dataToDelete.toJSON()
+            }, { transaction });
+
+            await dataToDelete.destroy({ transaction });
+            return dataToDelete;
+        });
+
+        res.status(200).json({ message: "Detail Produksi Berhasil Dihapus dan stok bahan dikembalikan" });
+        io.emit('data_update', {
+            module: 'Detail Produksi',
+            action: 'delete',
+            message: buildDetailProduksiNotification('dipindahkan ke Trash dan stok bahan dikembalikan', deletedData),
+            senderRole: req.user ? req.user.role : 'system'
+        });
+    } catch (error) {
+        const status = error.message === 'Data tidak ditemukan' ? 404 : 400;
+        res.status(status).json({ message: error.message });
+    }
+});
 
 // --- MODUL PEMBELIAN BAHAN ---
 app.get('/api/pembelian-bahan', protect, async (req, res) => {

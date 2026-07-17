@@ -3,7 +3,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { Mail, Lock, Loader2, Phone, Eye, EyeOff, ArrowRight, ShieldCheck } from 'lucide-react';
 import api from '../api';
 import bpsPhoto from '../assets/bps-depan.png';
-import bpsLogo from '../assets/bps-logo.svg';
+import bpsLogo from '../assets/bps-logo-new.png';
 
 function Register() {
   const [useEmail, setUseEmail] = useState(true);
@@ -514,6 +514,325 @@ function Register() {
             padding: 32px 20px 42px;
           }
         }
+
+        /* Login-synced register refresh */
+        .register-container {
+          --register-primary: #4f46e5;
+          --register-primary-hover: #6366f1;
+          --register-success: #10b981;
+          --register-strong: #0f172a;
+          --register-main: #334155;
+          --register-muted: #64748b;
+          --register-line: rgba(203, 213, 225, 0.72);
+          grid-template-columns: minmax(0, 1.08fr) minmax(430px, 0.92fr);
+          background: #0f172a;
+          color: var(--register-main);
+          letter-spacing: 0;
+        }
+
+        .register-visual {
+          background: #0f172a;
+        }
+
+        .register-visual img {
+          object-position: 47% center;
+          filter: saturate(1.02) contrast(1.03);
+        }
+
+        .register-visual::after {
+          background: linear-gradient(90deg, rgba(15, 23, 42, 0.82) 0%, rgba(30, 41, 59, 0.56) 48%, rgba(79, 70, 229, 0.12) 100%),
+                      linear-gradient(0deg, rgba(15, 23, 42, 0.82) 0%, rgba(15, 23, 42, 0.18) 58%, rgba(15, 23, 42, 0.36) 100%);
+        }
+
+        .register-kicker {
+          min-height: 36px;
+          color: #e0e7ff;
+          border: 1px solid rgba(255, 255, 255, 0.2);
+          background: rgba(15, 23, 42, 0.54);
+          backdrop-filter: blur(18px);
+          -webkit-backdrop-filter: blur(18px);
+          box-shadow: 0 18px 40px rgba(2, 6, 23, 0.24);
+        }
+
+        .register-visual-content {
+          inset: auto 56px 54px 56px;
+        }
+
+        .register-visual-content h1 {
+          margin: 20px 0 14px;
+          color: #ffffff;
+          font-size: clamp(3rem, 5vw, 5.4rem);
+          line-height: 0.96;
+          font-weight: 900;
+          letter-spacing: 0;
+          text-shadow: 0 20px 50px rgba(2, 6, 23, 0.42);
+        }
+
+        .register-visual-content p {
+          max-width: 570px;
+          color: rgba(226, 232, 240, 0.86);
+          font-size: 1.04rem;
+          line-height: 1.7;
+        }
+
+        .register-form-panel {
+          position: relative;
+          min-height: 100vh;
+          padding: 48px clamp(34px, 5vw, 68px);
+          background: #0f172a;
+          overflow: hidden;
+          isolation: isolate;
+        }
+
+        .register-form-panel::before {
+          content: '';
+          position: absolute;
+          inset: -34px;
+          background-image: var(--register-bg-image);
+          background-size: cover;
+          background-position: 58% center;
+          filter: blur(24px) saturate(1.12) contrast(1.08);
+          transform: scale(1.08);
+          pointer-events: none;
+          z-index: 0;
+        }
+
+        .register-form-panel::after {
+          content: '';
+          position: absolute;
+          inset: 0;
+          background: linear-gradient(135deg, rgba(15, 23, 42, 0.82) 0%, rgba(30, 41, 59, 0.72) 46%, rgba(79, 70, 229, 0.44) 100%),
+                      linear-gradient(180deg, rgba(15, 23, 42, 0.36) 0%, rgba(2, 6, 23, 0.52) 100%);
+          pointer-events: none;
+          z-index: 0;
+        }
+
+        .register-card {
+          position: relative;
+          z-index: 1;
+          width: min(100%, 472px);
+          max-width: 472px;
+          padding: 42px;
+          border-radius: 24px;
+          border: 1px solid rgba(255, 255, 255, 0.26);
+          background: linear-gradient(180deg, rgba(255, 255, 255, 0.86) 0%, rgba(248, 250, 252, 0.72) 100%);
+          backdrop-filter: blur(30px) saturate(1.18);
+          -webkit-backdrop-filter: blur(30px) saturate(1.18);
+          color: var(--register-strong);
+          box-shadow: 0 30px 90px rgba(2, 6, 23, 0.34), 0 10px 28px rgba(79, 70, 229, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+        }
+
+        .register-card::before {
+          content: '';
+          position: absolute;
+          inset: 0;
+          border-radius: inherit;
+          background: linear-gradient(180deg, rgba(255,255,255,0.42), rgba(255,255,255,0));
+          pointer-events: none;
+        }
+
+        .register-card > * {
+          position: relative;
+          z-index: 1;
+        }
+
+        .register-header {
+          margin-bottom: 28px;
+          text-align: left;
+        }
+
+        .register-logo-row {
+          gap: 14px;
+          margin-bottom: 22px;
+        }
+
+        .register-logo {
+          width: 72px;
+          height: 72px;
+          border-radius: 20px;
+          background: #ffffff;
+          border: 1px solid rgba(226, 232, 240, 0.95);
+          box-shadow: 0 16px 34px rgba(79, 70, 229, 0.16), inset 0 1px 0 rgba(255,255,255,0.92);
+          overflow: hidden;
+        }
+
+        .register-logo img {
+          width: auto;
+          height: 68px;
+          object-fit: contain;
+        }
+
+        .register-card-kicker {
+          color: var(--register-primary);
+          font-size: 0.76rem;
+          letter-spacing: 0.08em;
+          font-weight: 850;
+        }
+
+        .register-header h2 {
+          color: var(--register-strong);
+          font-size: 2rem;
+          line-height: 1.12;
+          font-weight: 900;
+          background: none;
+          -webkit-text-fill-color: initial;
+        }
+
+        .register-header p,
+        .register-footer {
+          color: var(--register-muted);
+        }
+
+        .register-toggle {
+          margin-bottom: 24px;
+          padding: 5px;
+          border-radius: 16px;
+          background: rgba(241, 245, 249, 0.86);
+          border: 1px solid rgba(226, 232, 240, 0.92);
+        }
+
+        .register-toggle button {
+          min-height: 42px;
+          border-radius: 12px;
+          color: var(--register-muted);
+          font-weight: 800;
+        }
+
+        .register-toggle button.active {
+          color: var(--register-primary);
+          background: #ffffff;
+          box-shadow: 0 10px 24px rgba(15, 23, 42, 0.1);
+        }
+
+        .register-form-label {
+          margin-bottom: 9px;
+          color: var(--register-strong);
+          font-size: 0.84rem;
+          font-weight: 750;
+          letter-spacing: 0;
+        }
+
+        .register-form-control {
+          min-height: 50px;
+          padding: 14px 46px;
+          border-radius: 14px;
+          color: var(--register-strong);
+          background: rgba(255, 255, 255, 0.82);
+          border: 1px solid var(--register-line);
+          box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+        }
+
+        .register-form-control:focus {
+          background: #ffffff;
+          border-color: var(--register-primary);
+          box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.14), 0 8px 22px rgba(15, 23, 42, 0.08);
+        }
+
+        .register-form-control:focus + .register-input-icon,
+        .register-form-control:not(:placeholder-shown) + .register-input-icon {
+          color: var(--register-primary);
+        }
+
+        .register-password-toggle:hover {
+          background: rgba(99, 102, 241, 0.1);
+          color: var(--register-primary);
+        }
+
+        .register-error {
+          background: #fef2f2;
+          border: 1px solid #fecaca;
+          color: #b91c1c;
+        }
+
+        .register-success {
+          background: #ecfdf5;
+          border: 1px solid #a7f3d0;
+          color: #047857;
+        }
+
+        .register-btn {
+          min-height: 50px;
+          border-radius: 14px;
+          font-weight: 800;
+          background: linear-gradient(135deg, var(--register-primary), var(--register-primary-hover));
+          box-shadow: 0 16px 30px rgba(79, 70, 229, 0.28), inset 0 1px 0 rgba(255,255,255,0.22);
+        }
+
+        .register-btn:hover:not(:disabled) {
+          box-shadow: 0 22px 40px rgba(79, 70, 229, 0.34), inset 0 1px 0 rgba(255,255,255,0.22);
+        }
+
+        .register-footer {
+          margin-top: 24px;
+          padding-top: 22px;
+          border-top: 1px solid rgba(226, 232, 240, 0.86);
+        }
+
+        .register-footer a {
+          color: var(--register-primary) !important;
+          text-decoration: none;
+          font-weight: 800;
+          position: relative;
+          transition: color 0.2s ease;
+        }
+
+        .register-footer a:hover {
+          color: var(--register-primary-hover) !important;
+        }
+
+        .register-login-link::after {
+          content: '';
+          position: absolute;
+          left: 0;
+          right: 0;
+          bottom: -3px;
+          height: 2px;
+          border-radius: 999px;
+          background: linear-gradient(135deg, var(--register-primary), var(--register-primary-hover));
+          transform: scaleX(0);
+          transform-origin: left;
+          transition: transform 0.2s ease;
+        }
+
+        .register-login-link:hover::after {
+          transform: scaleX(1);
+        }
+
+        @media (max-width: 960px) {
+          .register-container {
+            grid-template-columns: 1fr;
+          }
+
+          .register-visual,
+          .register-visual img {
+            min-height: 34vh;
+          }
+
+          .register-visual-content {
+            inset: auto 28px 28px 28px;
+          }
+
+          .register-form-panel {
+            min-height: auto;
+            padding: 32px 20px 42px;
+          }
+        }
+
+        @media (max-width: 640px) {
+          .register-visual-content h1 {
+            font-size: clamp(2.15rem, 12vw, 3.1rem);
+          }
+
+          .register-visual-content p {
+            font-size: 0.9rem;
+            line-height: 1.55;
+          }
+
+          .register-card {
+            padding: 28px 20px;
+            border-radius: 22px;
+          }
+        }
       `}</style>
 
       <section className="register-visual" aria-label="Pendaftaran akun BPS System">
@@ -525,7 +844,7 @@ function Register() {
         </div>
       </section>
 
-      <main className="register-form-panel">
+      <main className="register-form-panel" style={{ '--register-bg-image': `url(${bpsPhoto})` }}>
       <div className="register-card">
         <div className="register-header">
           <div className="register-logo-row">
@@ -633,7 +952,7 @@ function Register() {
 
         <div className="register-footer">
           <p style={{ marginBottom: '10px' }}>
-            Sudah punya akun? <Link to="/login" style={{ color: '#0052cc', textDecoration: 'none', fontWeight: 'bold' }}>Login di sini</Link>
+            Sudah punya akun? <Link to="/login" className="register-login-link">Login di sini</Link>
           </p>
           &copy; {new Date().getFullYear()} PT. Bintang Plastik Sempurna
         </div>
