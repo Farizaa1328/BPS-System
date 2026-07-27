@@ -121,6 +121,8 @@ const io = new Server(server, { // Lampirkan socket.io ke server
     }
 });
 
+const PORT = Number(process.env.PORT || 5000);
+
 // Pastikan direktori 'uploads/profile_photos' ada
 const uploadDir = path.join(__dirname, 'uploads', 'profile_photos');
 if (!fs.existsSync(uploadDir)) {
@@ -200,6 +202,10 @@ const handlePost = (model, message, moduleName) => async (req, res) => {
             if (saveData[key] === '') saveData[key] = null;
         });
 
+        // If client sent an empty `no_faktur`, remove it so model hooks can generate one
+        if (Object.prototype.hasOwnProperty.call(saveData, 'no_faktur') && (saveData.no_faktur === '' || saveData.no_faktur === null)) {
+            delete saveData.no_faktur;
+        }
         const newData = await model.create(saveData);
         
         res.status(201).json({ message });
@@ -237,9 +243,13 @@ const handlePut = (model, message, moduleName) => async (req, res) => {
             if (cleanData[key] === '') cleanData[key] = null;
         });
 
-        await model.update(cleanData, {
-            where: { id }
-        });
+        // If client sent an empty `no_faktur`, remove it so model hooks can generate one
+        if (Object.prototype.hasOwnProperty.call(cleanData, 'no_faktur') && (cleanData.no_faktur === '' || cleanData.no_faktur === null)) {
+            delete cleanData.no_faktur;
+        }
+
+        // Use instance update so model hooks (beforeValidate/beforeUpdate) run
+        await existingData.update(cleanData);
 
         res.status(200).json({ message });
         io.emit('data_update', {
@@ -422,8 +432,8 @@ app.get('/api/faktur', protect, async (req, res) => {
     catch (error) { res.status(500).json({ message: error.message }); }
 });
 app.post('/api/faktur/selected', protect, handleGetSelected(Faktur));
-app.post('/api/faktur', protect, authorize('admin'), handlePost(Faktur, "Faktur Berhasil Disimpan", "Faktur"));
-app.put('/api/faktur/:id', protect, authorize('admin'), handlePut(Faktur, "Faktur Berhasil Diperbarui", "Faktur"));
+app.post('/api/faktur', protect, authorize('admin', 'user'), handlePost(Faktur, "Faktur Berhasil Disimpan", "Faktur"));
+app.put('/api/faktur/:id', protect, authorize('admin', 'user'), handlePut(Faktur, "Faktur Berhasil Diperbarui", "Faktur"));
 app.delete('/api/faktur/:id', protect, authorize('admin'), handleDelete(Faktur, "Faktur Berhasil Dihapus", "Faktur"));
 
 // --- MODUL PENERBITAN FAKTUR ---
@@ -432,8 +442,8 @@ app.get('/api/penerbitan-faktur', protect, async (req, res) => {
     catch (error) { res.status(500).json({ message: error.message }); }
 });
 app.post('/api/penerbitan-faktur/selected', protect, handleGetSelected(PenerbitanFaktur));
-app.post('/api/penerbitan-faktur', protect, authorize('admin'), handlePost(PenerbitanFaktur, "Penerbitan Faktur Berhasil Disimpan", "Penerbitan"));
-app.put('/api/penerbitan-faktur/:id', protect, authorize('admin'), handlePut(PenerbitanFaktur, "Penerbitan Faktur Berhasil Diperbarui", "Penerbitan"));
+app.post('/api/penerbitan-faktur', protect, authorize('admin', 'user'), handlePost(PenerbitanFaktur, "Penerbitan Faktur Berhasil Disimpan", "Penerbitan"));
+app.put('/api/penerbitan-faktur/:id', protect, authorize('admin', 'user'), handlePut(PenerbitanFaktur, "Penerbitan Faktur Berhasil Diperbarui", "Penerbitan"));
 app.delete('/api/penerbitan-faktur/:id', protect, authorize('admin'), handleDelete(PenerbitanFaktur, "Penerbitan Faktur Berhasil Dihapus", "Penerbitan"));
 
 // --- MODUL PRODUKSI ---
@@ -768,6 +778,10 @@ app.delete('/api/trash/:id', protect, authorize('admin'), async (req, res) => {
 const uploadRoutes = require('./routes/uploadRoutes');
 app.use('/api/upload-excel', uploadRoutes);
 
+// --- MODUL NOTIFIKASI ---
+const notificationRoutes = require('./routes/notificationRoutes');
+app.use('/api/notifications', notificationRoutes);
+
 // --- MODUL AUTH ---
 const authController = require('./controllers/authController');
 app.use('/api/auth', authRoutes);
@@ -817,9 +831,18 @@ db.authenticate()
         }
         
         console.log('✅ Proses sinkronisasi model selesai.');
+
+        server.on('error', (err) => {
+            if (err.code === 'EADDRINUSE') {
+                console.error(`❌ Port ${PORT} sudah digunakan. Gunakan port lain atau hentikan proses yang memakai port tersebut.`);
+            } else {
+                console.error('❌ Server error:', err);
+            }
+            process.exit(1);
+        });
         
-        server.listen(5000, () => {
-            console.log('🚀 Server BPS System jalan di port 5000');
+        server.listen(PORT, () => {
+            console.log(`🚀 Server BPS System jalan di port ${PORT}`);
 
             // --- CRON JOB: PENGINGAT JATUH TEMPO H-3 ---
             // Berjalan setiap hari pada jam 08:00 pagi

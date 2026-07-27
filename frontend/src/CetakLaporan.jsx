@@ -1,6 +1,7 @@
 import React, { useRef, useImperativeHandle, forwardRef, useState } from 'react';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
+import { printWrapperA4Landscape, printHeader, logoBox, documentTitle, documentSubtitle, titleAccent, sectionTitle, dividerThick, dividerThin, tableStyle, tableHeaderAccent, tableHeaderCell, tableCell, highlightRow, signatureBlock, signatureLine } from './utils/printStyles';
 
 const CetakLaporan = forwardRef((props, ref) => {
   const printRef = useRef();
@@ -49,19 +50,11 @@ const CetakLaporan = forwardRef((props, ref) => {
       {/* A4 Landscape Container for PDF generation */}
       <div 
         ref={printRef}
-        style={{
-          width: '297mm', // Landscape A4 width
-          minHeight: '210mm', // Landscape A4 height
-          padding: '15mm 20mm',
-          backgroundColor: '#ffffff',
-          color: '#000000',
-          fontFamily: 'Arial, sans-serif',
-          boxSizing: 'border-box'
-        }}
+        style={printWrapperA4Landscape}
       >
         {/* Kop Surat */}
-        <div style={{ display: 'flex', alignItems: 'center', marginBottom: '5px' }}>
-          <div style={{ width: '80px', height: '80px', marginRight: '20px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={printHeader}>
+          <div style={logoBox}>
             <svg viewBox="0 0 200 280" xmlns="http://www.w3.org/2000/svg" style={{ width: '100%', height: '100%' }}>
               <polygon points="100,30 170,220 30,220" fill="none" stroke="#0052CC" strokeWidth="12" strokeLinejoin="round"/>
               <line x1="100" y1="30" x2="100" y2="150" stroke="#0052CC" strokeWidth="8" strokeLinecap="round"/>
@@ -70,8 +63,8 @@ const CetakLaporan = forwardRef((props, ref) => {
             </svg>
           </div>
           <div>
-            <h1 style={{ margin: 0, color: '#000080', fontSize: '26px', fontWeight: 'bold' }}>PT. BINTANG PLASTIK SEMPURNA</h1>
-            <p style={{ margin: '5px 0', fontSize: '14px', fontStyle: 'italic', fontWeight: 'bold', color: '#000' }}>Spesialis Plastic Injection & Molding</p>
+            <h1 style={documentTitle}>PT. BINTANG PLASTIK SEMPURNA</h1>
+            <p style={documentSubtitle}>Spesialis Plastic Injection & Molding</p>
             <p style={{ margin: '2px 0', fontSize: '12px' }}>Jl. Pertamina No.09 Kp. Ciapus RT.002 RW.005 Desa Panongan</p>
             <p style={{ margin: '2px 0', fontSize: '12px' }}>Kecamatan Panongan Kabupaten Tangerang - Banten</p>
             <p style={{ margin: '2px 0', fontSize: '12px' }}>Telp: 021-12345678 | Email: info@bintangplastiksempurna.com</p>
@@ -89,12 +82,12 @@ const CetakLaporan = forwardRef((props, ref) => {
         </div>
 
         {/* Tabel Data */}
-        <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '30px', fontSize: '12px' }}>
+        <table style={tableStyle}>
           <thead>
-            <tr style={{ backgroundColor: '#ADD8E6', color: '#000' }}>
-              <th style={{ border: '1px solid #000', padding: '6px', textAlign: 'center' }}>No</th>
+            <tr style={tableHeaderAccent}>
+              <th style={{ ...tableHeaderCell, textAlign: 'center' }}>No</th>
               {fields.map((field, i) => (
-                <th key={i} style={{ border: '1px solid #000', padding: '6px', textAlign: 'left' }}>{field.label}</th>
+                <th key={i} style={{ ...tableHeaderCell, textAlign: 'left' }}>{field.label}</th>
               ))}
             </tr>
           </thead>
@@ -114,9 +107,9 @@ const CetakLaporan = forwardRef((props, ref) => {
 
         {/* Footer & Tanda Tangan */}
         <div style={{ display: 'flex', justifyContent: 'flex-end', fontSize: '14px', marginTop: '40px', textAlign: 'center' }}>
-          <div style={{ width: '30%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+          <div style={signatureBlock}>
             <p style={{ margin: '0 0 80px 0' }}>Tangerang, {new Date().toLocaleDateString('id-ID')}<br/>Mengetahui,</p>
-            <div style={{ width: '80%', borderBottom: '1px solid #000' }}></div>
+            <div style={signatureLine}></div>
             <p style={{ margin: '5px 0 0 0' }}>( Direktur / Pimpinan )</p>
           </div>
         </div>

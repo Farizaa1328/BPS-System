@@ -1,6 +1,7 @@
 import React, { useRef, useImperativeHandle, forwardRef, useState } from 'react';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
+import { printWrapperA4, printHeader, logoBox, documentTitle, documentSubtitle, documentAddressLine, sectionTitle, sectionHeading, detailSection, documentMetaTable, documentMetaLabel, documentMetaValue, dividerThin, tableStyle, tableHeaderAccent, tableHeaderCell, tableCell, tableDataCell, tableDataCellCenter, highlightRow, signatureBlock, signatureLine } from './utils/printStyles';
 
 const CetakMemo = forwardRef((props, ref) => {
   const printRef = useRef();
@@ -52,10 +53,10 @@ const CetakMemo = forwardRef((props, ref) => {
 
   return (
     <div style={{ position: 'absolute', top: '-10000px', left: '-10000px' }}>
-      <div ref={printRef} style={{ width: '210mm', minHeight: '297mm', padding: '15mm 20mm', backgroundColor: '#ffffff', color: '#000000', fontFamily: 'Arial, sans-serif', boxSizing: 'border-box' }}>
+      <div ref={printRef} style={printWrapperA4}>
         {/* Header */}
-        <div style={{ display: 'flex', alignItems: 'center', marginBottom: '5px' }}>
-          <div style={{ width: '80px', height: '80px', marginRight: '20px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={printHeader}>
+          <div style={logoBox}>
             <svg viewBox="0 0 200 280" xmlns="http://www.w3.org/2000/svg" style={{ width: '100%', height: '100%' }}>
               <polygon points="100,30 170,220 30,220" fill="none" stroke="#0052CC" strokeWidth="12" strokeLinejoin="round"/>
               <line x1="100" y1="30" x2="100" y2="150" stroke="#0052CC" strokeWidth="8" strokeLinecap="round"/>
@@ -64,15 +65,15 @@ const CetakMemo = forwardRef((props, ref) => {
             </svg>
           </div>
           <div>
-            <h1 style={{ margin: 0, color: '#000080', fontSize: '26px', fontWeight: 'bold' }}>PT. BINTANG PLASTIK SEMPURNA</h1>
-            <p style={{ margin: '5px 0', fontSize: '14px', fontStyle: 'italic', fontWeight: 'bold', color: '#000' }}>Spesialis Plastic Injection & Molding</p>
-            <p style={{ margin: '2px 0', fontSize: '12px' }}>Jl. Pertamina No.09 Kp. Ciapus RT.002 RW.005 Desa Panongan</p>
-            <p style={{ margin: '2px 0', fontSize: '12px' }}>Kecamatan Panongan Kabupaten Tangerang - Banten</p>
-            <p style={{ margin: '2px 0', fontSize: '12px' }}>Telp: 021-12345678 | Email: info@bintangplastiksempurna.com</p>
+            <h1 style={documentTitle}>PT. BINTANG PLASTIK SEMPURNA</h1>
+            <p style={documentSubtitle}>Spesialis Plastic Injection & Molding</p>
+            <p style={documentAddressLine}>Jl. Pertamina No.09 Kp. Ciapus RT.002 RW.005 Desa Panongan</p>
+            <p style={documentAddressLine}>Kecamatan Panongan Kabupaten Tangerang - Banten</p>
+            <p style={documentAddressLine}>Telp: 021-12345678 | Email: info@bintangplastiksempurna.com</p>
           </div>
         </div>
-        <div style={{ borderBottom: '3px solid #003366', marginBottom: '2px' }}></div>
-        <div style={{ borderBottom: '1px solid #003366', marginBottom: '20px' }}></div>
+        <div style={dividerThick}></div>
+        <div style={dividerThin}></div>
 
         {/* Title */}
         <div style={{ textAlign: 'center', marginBottom: '20px' }}>
@@ -81,66 +82,66 @@ const CetakMemo = forwardRef((props, ref) => {
         </div>
 
         {/* Memo Header */}
-        <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '20px', fontSize: '13px' }}>
+        <table style={documentMetaTable}>
           <tbody>
             <tr>
-              <td style={{ padding: '4px 10px 4px 0', width: '150px' }}>Tanggal</td>
-              <td>: {printData.tanggal_memo}</td>
+              <td style={{ ...documentMetaLabel, width: '150px' }}>Tanggal</td>
+              <td style={documentMetaValue}>: {printData.tanggal_memo}</td>
             </tr>
             <tr>
-              <td style={{ padding: '4px 10px 4px 0' }}>Kepada</td>
-              <td>: {printData.kepada}</td>
+              <td style={documentMetaLabel}>Kepada</td>
+              <td style={documentMetaValue}>: {printData.kepada}</td>
             </tr>
             <tr>
-              <td style={{ padding: '4px 10px 4px 0' }}>CC</td>
-              <td>: {printData.cc_kepada}</td>
+              <td style={documentMetaLabel}>CC</td>
+              <td style={documentMetaValue}>: {printData.cc_kepada}</td>
             </tr>
             <tr>
-              <td style={{ padding: '4px 10px 4px 0' }}>Dari</td>
-              <td>: {printData.pengirim}</td>
+              <td style={documentMetaLabel}>Dari</td>
+              <td style={documentMetaValue}>: {printData.pengirim}</td>
             </tr>
           </tbody>
         </table>
 
-        <div style={{ borderBottom: '2px solid #003366', marginBottom: '15px' }}></div>
+        <div style={dividerThin}></div>
 
         {/* Isi Memo */}
-        <div style={{ marginBottom: '20px', fontSize: '13px', lineHeight: '1.6' }}>
-          <h3 style={{ margin: '0 0 10px 0', fontSize: '13px', fontWeight: 'bold' }}>ISI MEMO:</h3>
+        <div style={detailSection}>
+          <h3 style={sectionHeading}>ISI MEMO:</h3>
           <p style={{ margin: 0, whiteSpace: 'pre-wrap', wordWrap: 'break-word' }}>{printData.isi_memo}</p>
         </div>
 
         {/* Rincian Barang */}
-        <div style={{ marginBottom: '20px', fontSize: '13px' }}>
-          <h3 style={{ margin: '10px 0 10px 0', fontSize: '13px', fontWeight: 'bold', borderTop: '2px solid #003366', paddingTop: '10px' }}>RINCIAN BARANG:</h3>
+        <div style={detailSection}>
+          <h3 style={sectionHeading}>RINCIAN BARANG:</h3>
           <p style={{ margin: 0, whiteSpace: 'pre-wrap', wordWrap: 'break-word' }}>{printData.rincian_barang}</p>
         </div>
 
         {/* Transportasi */}
-        <div style={{ marginBottom: '20px', fontSize: '13px', borderTop: '2px solid #003366', paddingTop: '15px' }}>
-          <h3 style={{ margin: '0 0 10px 0', fontSize: '13px', fontWeight: 'bold' }}>DATA TRANSPORTASI:</h3>
-          <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+        <div style={detailSection}>
+          <h3 style={sectionHeading}>DATA TRANSPORTASI:</h3>
+          <table style={documentMetaTable}>
             <tbody>
               <tr>
-                <td style={{ padding: '4px 10px 4px 0', width: '150px' }}>Nama Pembawa</td>
-                <td>: {printData.nama_pembawa}</td>
+                <td style={{ ...documentMetaLabel, width: '150px' }}>Nama Pembawa</td>
+                <td style={documentMetaValue}>: {printData.nama_pembawa}</td>
               </tr>
               <tr>
-                <td style={{ padding: '4px 10px 4px 0' }}>No Mobil</td>
-                <td>: {printData.no_mobil}</td>
+                <td style={documentMetaLabel}>No Mobil</td>
+                <td style={documentMetaValue}>: {printData.no_mobil}</td>
               </tr>
               <tr>
-                <td style={{ padding: '4px 10px 4px 0' }}>Jenis Mobil</td>
-                <td>: {printData.jenis_mobil}</td>
+                <td style={documentMetaLabel}>Jenis Mobil</td>
+                <td style={documentMetaValue}>: {printData.jenis_mobil}</td>
               </tr>
             </tbody>
           </table>
         </div>
 
         {/* Footer */}
-        <div style={{ marginTop: '40px', textAlign: 'center' }}>
+        <div style={signatureBlock}>
           <p style={{ margin: '0 0 60px 0', fontWeight: 'bold' }}>Hormat Kami,</p>
-          <div style={{ width: '200px', margin: '0 auto', borderBottom: '1px solid #000' }}></div>
+          <div style={signatureLine}></div>
           <p style={{ margin: '10px 0 0 0', fontSize: '12px' }}>{printData.pengirim}</p>
         </div>
       </div>

@@ -1,6 +1,8 @@
 import React, { useRef, useImperativeHandle, forwardRef, useState } from 'react';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
+import { formatRupiah } from './utils/format';
+import { printWrapperA4, printHeader, logoBox, documentTitle, documentSubtitle, titleAccent, sectionTitle, tableStyle, documentMetaTable, documentMetaLabel, documentMetaValue, dividerThin, tableHeaderCell, tableCell, highlightRow, signatureBlock, signatureLine } from './utils/printStyles';
 
 const CetakFaktur = forwardRef((props, ref) => {
   const printRef = useRef();
@@ -32,8 +34,8 @@ const CetakFaktur = forwardRef((props, ref) => {
   }));
 
   const formatCurrency = (value) => {
-    if (!value) return '0';
-    return new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(value);
+    if (value === undefined || value === null || value === '') return '0';
+    return formatRupiah(value).replace(/^Rp\s?/, '');
   };
 
   const formatDate = (dateStr) => {
@@ -63,10 +65,10 @@ const CetakFaktur = forwardRef((props, ref) => {
 
   return (
     <div style={{ position: 'absolute', top: '-10000px', left: '-10000px' }}>
-      <div ref={printRef} style={{ width: '210mm', minHeight: '297mm', padding: '15mm 20mm', backgroundColor: '#ffffff', color: '#000000', fontFamily: 'Arial, sans-serif', boxSizing: 'border-box' }}>
+      <div ref={printRef} style={printWrapperA4}>
         {/* Header */}
-        <div style={{ display: 'flex', alignItems: 'center', marginBottom: '5px' }}>
-          <div style={{ width: '80px', height: '80px', marginRight: '20px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={printHeader}>
+          <div style={logoBox}>
             <svg viewBox="0 0 200 280" xmlns="http://www.w3.org/2000/svg" style={{ width: '100%', height: '100%' }}>
               <polygon points="100,30 170,220 30,220" fill="none" stroke="#0052CC" strokeWidth="12" strokeLinejoin="round"/>
               <line x1="100" y1="30" x2="100" y2="150" stroke="#0052CC" strokeWidth="8" strokeLinecap="round"/>
@@ -74,45 +76,48 @@ const CetakFaktur = forwardRef((props, ref) => {
               <path d="M 70 190 Q 100 210 130 190" stroke="#0052CC" strokeWidth="8" fill="none" strokeLinecap="round"/>
             </svg>
           </div>
-          <div>
-            <h1 style={{ margin: 0, color: '#000080', fontSize: '26px', fontWeight: 'bold' }}>PT. BINTANG PLASTIK SEMPURNA</h1>
-            <p style={{ margin: '5px 0', fontSize: '14px', fontStyle: 'italic', fontWeight: 'bold', color: '#000' }}>Spesialis Plastic Injection & Molding</p>
-            <p style={{ margin: '2px 0', fontSize: '12px' }}>Jl. Pertamina No.09 Kp. Ciapus RT.002 RW.005 Desa Panongan</p>
-            <p style={{ margin: '2px 0', fontSize: '12px' }}>Kecamatan Panongan Kabupaten Tangerang - Banten</p>
-            <p style={{ margin: '2px 0', fontSize: '12px' }}>Telp: 021-12345678 | Email: info@bintangplastiksempurna.com</p>
-          </div>
         </div>
-        <div style={{ borderBottom: '3px solid #003366', marginBottom: '2px' }}></div>
-        <div style={{ borderBottom: '1px solid #003366', marginBottom: '20px' }}></div>
+        <div style={titleAccent}></div>
+
+        {/* Header Info */}
+        <div style={{ padding: '0 6px', marginBottom: '20px' }}>
+          <h1 style={documentTitle}>PT. BINTANG PLASTIK SEMPURNA</h1>
+          <p style={documentSubtitle}>Spesialis Plastic Injection & Molding</p>
+          <p style={documentSubtitle}>Jl. Pertamina No.09 Kp. Ciapus RT.002 RW.005 Desa Panongan</p>
+          <p style={documentSubtitle}>Kecamatan Panongan Kabupaten Tangerang - Banten</p>
+          <p style={documentSubtitle}>Telp: 021-12345678 | Email: info@bintangplastiksempurna.com</p>
+        </div>
+
+        <div style={dividerThin}></div>
 
         {/* Title */}
-        <div style={{ textAlign: 'center', marginBottom: '20px' }}>
-          <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 'bold', textDecoration: 'underline' }}>FAKTUR</h2>
-          <p style={{ margin: '5px 0 0 0', fontSize: '14px', fontWeight: 'bold' }}>No: {printData.no_faktur}/BPS-FK/{month}/{year}</p>
+        <div style={{ textAlign: 'center', marginBottom: '22px' }}>
+          <h2 style={sectionTitle}>FAKTUR</h2>
+          <p style={{ margin: '6px 0 0 0', fontSize: '14px', color: '#475569', fontWeight: 600 }}>No: {printData.no_faktur}/BPS-FK/{month}/{year}</p>
         </div>
 
         {/* Data Faktur */}
         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '20px', fontSize: '13px' }}>
           <div style={{ width: '48%' }}>
-            <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+            <table style={documentMetaTable}>
               <tbody>
                 <tr>
-                  <td style={{ padding: '4px 10px 4px 0', width: '120px' }}>Tanggal Terbit</td>
-                  <td>: {printData.tanggal_terbit}</td>
+                  <td style={{ ...documentMetaLabel, width: '120px' }}>Tanggal Terbit</td>
+                  <td style={documentMetaValue}>: {printData.tanggal_terbit}</td>
                 </tr>
                 <tr>
-                  <td style={{ padding: '4px 10px 4px 0' }}>Customer</td>
-                  <td>: {printData.customer}</td>
+                  <td style={documentMetaLabel}>Customer</td>
+                  <td style={documentMetaValue}>: {printData.customer}</td>
                 </tr>
               </tbody>
             </table>
           </div>
           <div style={{ width: '48%' }}>
-            <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+            <table style={documentMetaTable}>
               <tbody>
                 <tr>
-                  <td style={{ padding: '4px 10px 4px 0', width: '100px' }}>Tanggal Bayar</td>
-                  <td>: {printData.tanggal_bayar}</td>
+                  <td style={{ ...documentMetaLabel, width: '100px' }}>Tanggal Bayar</td>
+                  <td style={documentMetaValue}>: {printData.tanggal_bayar}</td>
                 </tr>
               </tbody>
             </table>
@@ -120,23 +125,23 @@ const CetakFaktur = forwardRef((props, ref) => {
         </div>
 
         {/* Detail Tabel */}
-        <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '20px', fontSize: '13px' }}>
+        <table style={tableStyle}>
           <thead>
-            <tr style={{ backgroundColor: '#ADD8E6', color: '#000' }}>
-              <th style={{ border: '1px solid #000', padding: '8px', textAlign: 'left' }}>Item</th>
-              <th style={{ border: '1px solid #000', padding: '8px', textAlign: 'center', width: '10%' }}>No PO</th>
-              <th style={{ border: '1px solid #000', padding: '8px', textAlign: 'center', width: '8%' }}>Qty</th>
-              <th style={{ border: '1px solid #000', padding: '8px', textAlign: 'right', width: '12%' }}>Harga</th>
-              <th style={{ border: '1px solid #000', padding: '8px', textAlign: 'right', width: '12%' }}>Total</th>
+            <tr>
+              <th style={{ ...tableHeaderCell, textAlign: 'left' }}>Item</th>
+              <th style={{ ...tableHeaderCell, textAlign: 'center', width: '10%' }}>No PO</th>
+              <th style={{ ...tableHeaderCell, textAlign: 'center', width: '8%' }}>Qty</th>
+              <th style={{ ...tableHeaderCell, textAlign: 'right', width: '12%' }}>Harga</th>
+              <th style={{ ...tableHeaderCell, textAlign: 'right', width: '12%' }}>Total</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td style={{ border: '1px solid #000', padding: '8px' }}>{printData.item}</td>
-              <td style={{ border: '1px solid #000', padding: '8px', textAlign: 'center' }}>{printData.no_po}</td>
-              <td style={{ border: '1px solid #000', padding: '8px', textAlign: 'center' }}>{printData.qty}</td>
-              <td style={{ border: '1px solid #000', padding: '8px', textAlign: 'right' }}>Rp {printData.harga}</td>
-              <td style={{ border: '1px solid #000', padding: '8px', textAlign: 'right' }}>Rp {printData.total}</td>
+              <td style={tableCell}>{printData.item}</td>
+              <td style={{ ...tableCell, textAlign: 'center' }}>{printData.no_po}</td>
+              <td style={{ ...tableCell, textAlign: 'center' }}>{printData.qty}</td>
+              <td style={{ ...tableCell, textAlign: 'right' }}>Rp {printData.harga}</td>
+              <td style={{ ...tableCell, textAlign: 'right' }}>Rp {printData.total}</td>
             </tr>
             {Array.from({ length: 3 }).map((_, i) => (
               <tr key={`empty-${i}`}>
@@ -154,22 +159,22 @@ const CetakFaktur = forwardRef((props, ref) => {
         <div style={{ marginBottom: '20px', fontSize: '13px', textAlign: 'right' }}>
           <table style={{ marginLeft: 'auto', borderCollapse: 'collapse', width: '40%' }}>
             <tbody>
-              <tr>
-                <td style={{ padding: '4px 20px 4px 0', fontWeight: 'bold' }}>Jumlah Bayar:</td>
-                <td style={{ textAlign: 'right', fontWeight: 'bold', borderBottom: '1px solid #000', padding: '4px' }}>Rp {printData.jumlah_bayar}</td>
+              <tr style={highlightRow}>
+                <td style={{ ...tableCell, padding: '8px 20px 8px 0', fontWeight: '700' }}>Jumlah Bayar</td>
+                <td style={{ ...tableCell, textAlign: 'right', fontWeight: '700' }}>Rp {printData.jumlah_bayar}</td>
               </tr>
               <tr>
-                <td style={{ padding: '4px 20px 4px 0', fontWeight: 'bold' }}>Sisa Tagihan:</td>
-                <td style={{ textAlign: 'right', fontWeight: 'bold', padding: '4px' }}>Rp {printData.sisa_tagihan}</td>
+                <td style={{ ...tableCell, padding: '8px 20px 8px 0', fontWeight: '700' }}>Sisa Tagihan</td>
+                <td style={{ ...tableCell, textAlign: 'right', fontWeight: '700' }}>Rp {printData.sisa_tagihan}</td>
               </tr>
             </tbody>
           </table>
         </div>
 
         {/* Footer */}
-        <div style={{ marginTop: '40px', textAlign: 'center' }}>
-          <p style={{ margin: '0 0 60px 0', fontWeight: 'bold' }}>Hormat Kami,</p>
-          <div style={{ width: '200px', margin: '0 auto', borderBottom: '1px solid #000' }}></div>
+        <div style={signatureBlock}>
+          <p style={{ margin: '0 0 60px 0', fontWeight: '700' }}>Hormat Kami</p>
+          <div style={signatureLine}></div>
         </div>
       </div>
     </div>

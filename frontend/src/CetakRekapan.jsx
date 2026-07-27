@@ -1,6 +1,8 @@
 import React, { useRef, useImperativeHandle, forwardRef, useState } from 'react';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
+import { formatRupiah } from './utils/format';
+import { printWrapperA4, printHeader, logoBox, documentTitle, documentSubtitle, titleAccent, sectionTitle, documentMetaTable, documentMetaLabel, documentMetaValue, dividerThick, dividerThin, tableStyle, tableHeaderAccent, tableHeaderCell, tableCell, highlightRow, signatureBlockWide, signatureLine } from './utils/printStyles';
 
 const CetakRekapan = forwardRef((props, ref) => {
   const printRef = useRef();
@@ -32,8 +34,8 @@ const CetakRekapan = forwardRef((props, ref) => {
   }));
 
   const formatCurrency = (value) => {
-    if (!value) return '0';
-    return new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(value);
+    if (value === undefined || value === null || value === '') return '0';
+    return formatRupiah(value).replace(/^Rp\s?/, '');
   };
 
   const printData = {
@@ -44,10 +46,10 @@ const CetakRekapan = forwardRef((props, ref) => {
 
   return (
     <div style={{ position: 'absolute', top: '-10000px', left: '-10000px' }}>
-      <div ref={printRef} style={{ width: '210mm', minHeight: '297mm', padding: '15mm 20mm', backgroundColor: '#ffffff', color: '#000000', fontFamily: 'Arial, sans-serif', boxSizing: 'border-box' }}>
+      <div ref={printRef} style={printWrapperA4}>
         {/* Header */}
-        <div style={{ display: 'flex', alignItems: 'center', marginBottom: '5px' }}>
-          <div style={{ width: '80px', height: '80px', marginRight: '20px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={printHeader}>
+          <div style={logoBox}>
             <svg viewBox="0 0 200 280" xmlns="http://www.w3.org/2000/svg" style={{ width: '100%', height: '100%' }}>
               <polygon points="100,30 170,220 30,220" fill="none" stroke="#0052CC" strokeWidth="12" strokeLinejoin="round"/>
               <line x1="100" y1="30" x2="100" y2="150" stroke="#0052CC" strokeWidth="8" strokeLinecap="round"/>
@@ -56,15 +58,15 @@ const CetakRekapan = forwardRef((props, ref) => {
             </svg>
           </div>
           <div>
-            <h1 style={{ margin: 0, color: '#000080', fontSize: '26px', fontWeight: 'bold' }}>PT. BINTANG PLASTIK SEMPURNA</h1>
-            <p style={{ margin: '5px 0', fontSize: '14px', fontStyle: 'italic', fontWeight: 'bold', color: '#000' }}>Spesialis Plastic Injection & Molding</p>
+            <h1 style={documentTitle}>PT. BINTANG PLASTIK SEMPURNA</h1>
+            <p style={documentSubtitle}>Spesialis Plastic Injection & Molding</p>
             <p style={{ margin: '2px 0', fontSize: '12px' }}>Jl. Pertamina No.09 Kp. Ciapus RT.002 RW.005 Desa Panongan</p>
             <p style={{ margin: '2px 0', fontSize: '12px' }}>Kecamatan Panongan Kabupaten Tangerang - Banten</p>
             <p style={{ margin: '2px 0', fontSize: '12px' }}>Telp: 021-12345678 | Email: info@bintangplastiksempurna.com</p>
           </div>
         </div>
-        <div style={{ borderBottom: '3px solid #003366', marginBottom: '2px' }}></div>
-        <div style={{ borderBottom: '1px solid #003366', marginBottom: '20px' }}></div>
+        <div style={dividerThick}></div>
+        <div style={dividerThin}></div>
 
         {/* Title */}
         <div style={{ textAlign: 'center', marginBottom: '20px' }}>
@@ -73,11 +75,11 @@ const CetakRekapan = forwardRef((props, ref) => {
         </div>
 
         {/* Tabel Rekapan */}
-        <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '20px', fontSize: '14px' }}>
+        <table style={tableStyle}>
           <thead>
-            <tr style={{ backgroundColor: '#ADD8E6', color: '#000' }}>
-              <th style={{ border: '1px solid #000', padding: '8px', textAlign: 'left', width: '60%' }}>Nama Item</th>
-              <th style={{ border: '1px solid #000', padding: '8px', textAlign: 'right', width: '40%' }}>Jumlah Nominal</th>
+            <tr style={tableHeaderAccent}>
+              <th style={{ ...tableHeaderCell, textAlign: 'left', width: '60%' }}>Nama Item</th>
+              <th style={{ ...tableHeaderCell, textAlign: 'right', width: '40%' }}>Jumlah Nominal</th>
             </tr>
           </thead>
           <tbody>
@@ -100,13 +102,13 @@ const CetakRekapan = forwardRef((props, ref) => {
 
         {/* Footer */}
         <div style={{ marginTop: '50px', display: 'flex', justifyContent: 'space-around', fontSize: '13px', textAlign: 'center' }}>
-          <div>
+          <div style={signatureBlockWide}>
             <p style={{ margin: '0 0 60px 0', fontWeight: 'bold' }}>Dibuat oleh,</p>
-            <div style={{ width: '150px', borderBottom: '1px solid #000' }}></div>
+            <div style={signatureLine}></div>
           </div>
-          <div>
+          <div style={signatureBlockWide}>
             <p style={{ margin: '0 0 60px 0', fontWeight: 'bold' }}>Disetujui oleh,</p>
-            <div style={{ width: '150px', borderBottom: '1px solid #000' }}></div>
+            <div style={signatureLine}></div>
           </div>
         </div>
       </div>

@@ -5,7 +5,14 @@ const nodemailer = require('nodemailer');
 const { Op } = require('sequelize');
 const User = require('../models/User');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your_super_secret_key'; // Sebaiknya simpan di file .env
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+    console.error('JWT_SECRET belum diset. Pastikan file .env berisi JWT_SECRET yang kuat.');
+}
+
+const MAX_LOGIN_ATTEMPTS = 5;
+const LOGIN_BLOCK_MS = 15 * 60 * 1000; // 15 menit
+const loginAttempts = new Map();
 
 // Setup nodemailer transport
 const transporter = nodemailer.createTransport({
@@ -28,8 +35,8 @@ exports.register = async (req, res) => {
             return res.status(400).json({ message: 'Email atau Nomor Telepon wajib diisi' });
         }
 
-        if (!password || String(password).length < 6) {
-            return res.status(400).json({ message: 'Password minimal 6 karakter' });
+        if (!password || String(password).length < 8) {
+            return res.status(400).json({ message: 'Password minimal 8 karakter' });
         }
 
         if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -38,6 +45,11 @@ exports.register = async (req, res) => {
 
         if (phone && phone.replace(/\D/g, '').length < 10) {
             return res.status(400).json({ message: 'Nomor telepon minimal 10 digit' });
+        }
+
+        const passwordStrengthRegex = /^(?=.*[A-Za-z])(?=.*\d).+$/;
+        if (!passwordStrengthRegex.test(password)) {
+            return res.status(400).json({ message: 'Password harus mengandung huruf dan angka' });
         }
 
         // Cek jika user sudah ada
@@ -58,10 +70,12 @@ exports.register = async (req, res) => {
         const newUser = await User.create({
             email: email,
             phone: phone,
-            password: hashedPassword
+            password: hashedPassword,
+            role: 'user',
+            status: 'pending'
         });
 
-        res.status(201).json({ message: 'Registrasi berhasil. Silakan login.', userId: newUser.id });
+        res.status(201).json({ message: 'Registrasi berhasil. Akun menunggu persetujuan admin.', userId: newUser.id });
     } catch (error) {
         console.error(error);
         res.status(500).json({ message: 'Terjadi kesalahan pada server' });
@@ -80,6 +94,14 @@ exports.login = async (req, res) => {
             return res.status(400).json({ message: 'Email/No. Telepon dan password wajib diisi' });
         }
 
+        const attemptKey = req.ip || req.headers['x-forwarded-for'] || 'unknown';
+        const attemptInfo = loginAttempts.get(attemptKey) || { count: 0, blockedUntil: null };
+        const now = Date.now();
+
+        if (attemptInfo.blockedUntil && now < attemptInfo.blockedUntil) {
+            return res.status(429).json({ message: 'Terlalu banyak percobaan login. Coba lagi nanti.' });
+        }
+
         const user = await User.findOne({
             where: {
                 [Op.or]: [
@@ -89,14 +111,26 @@ exports.login = async (req, res) => {
             }
         });
 
-        if (!user) {
-            return res.status(404).json({ message: 'Pengguna tidak ditemukan' });
+        const isMatch = user ? await bcrypt.compare(password, user.password) : false;
+        if (!user || !isMatch) {
+            attemptInfo.count += 1;
+            if (attemptInfo.count >= MAX_LOGIN_ATTEMPTS) {
+                attemptInfo.blockedUntil = now + LOGIN_BLOCK_MS;
+            }
+            loginAttempts.set(attemptKey, attemptInfo);
+            return res.status(401).json({ message: 'Kredensial tidak valid' });
         }
 
-        const isMatch = await bcrypt.compare(password, user.password);
+        if (user.status !== 'active') {
+            return res.status(403).json({ message: 'Akun belum aktif atau sedang diblokir. Hubungi administrator.' });
+        }
 
-        if (!isMatch) {
-            return res.status(401).json({ message: 'Kredensial tidak valid' });
+        if (attemptInfo.count > 0) {
+            loginAttempts.delete(attemptKey);
+        }
+
+        if (!JWT_SECRET) {
+            return res.status(500).json({ message: 'JWT secret belum dikonfigurasi. Hubungi administrator.' });
         }
 
         const token = jwt.sign({ id: user.id, email: user.email, role: user.role, profilePhoto: user.profilePhoto }, JWT_SECRET, { expiresIn: '1d' });
@@ -193,6 +227,10 @@ exports.resetPassword = async (req, res) => {
             return res.status(400).json({ message: 'Password baru dan konfirmasi password harus sama.' });
         }
 
+        if (password.length < 8 || !/^(?=.*[A-Za-z])(?=.*\d).+$/.test(password)) {
+            return res.status(400).json({ message: 'Password harus minimal 8 karakter dan mengandung huruf serta angka.' });
+        }
+
         // 3. Atur password baru dan hapus field reset
         user.password = await bcrypt.hash(password, 10);
         user.passwordResetToken = null;
@@ -218,6 +256,10 @@ exports.changePassword = async (req, res) => {
 
         if (newPassword !== confirmNewPassword) {
             return res.status(400).json({ message: 'Password baru dan konfirmasi tidak cocok.' });
+        }
+
+        if (newPassword.length < 8 || !/^(?=.*[A-Za-z])(?=.*\d).+$/.test(newPassword)) {
+            return res.status(400).json({ message: 'Password baru harus minimal 8 karakter dan mengandung huruf serta angka.' });
         }
 
         // 2. Dapatkan user dari middleware 'protect'

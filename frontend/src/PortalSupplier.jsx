@@ -2,13 +2,13 @@ import React, { useState } from 'react';
 import api from './api';
 import { Package, Send, Loader2, CheckCircle, Info, Calendar } from 'lucide-react';
 
-const parseCurrencyInput = (value) => String(value || '').replace(/\D/g, '');
+import { formatRupiah, parseCurrencyInput } from './utils/format';
 
 const formatRupiahInput = (value) => {
   if (value === undefined || value === null || value === '') return '';
   const numericValue = Number(value);
   if (Number.isNaN(numericValue)) return '';
-  return `Rp ${numericValue.toLocaleString('id-ID')}`;
+  return formatRupiah(numericValue);
 };
 
 function PortalSupplier({ userEmail }) {
@@ -337,7 +337,7 @@ function PortalSupplier({ userEmail }) {
             <div className="form-group full-width" style={{ background: 'var(--bg-secondary)', padding: '20px', borderRadius: '16px', border: '1px solid var(--border-card)' }}>
               <label className="form-label" style={{ color: 'var(--text-muted)' }}>Estimasi Total Harga</label>
               <div style={{ fontSize: '2rem', fontWeight: 800, color: 'var(--text-strong)', marginTop: '8px' }}>
-                Rp {parseFloat(formData.total_harga || 0).toLocaleString('id-ID')}
+                {formatRupiah(Number(formData.total_harga || 0))}
               </div>
             </div>
             

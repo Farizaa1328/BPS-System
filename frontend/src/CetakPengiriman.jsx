@@ -1,6 +1,7 @@
 import React, { useRef, useImperativeHandle, forwardRef, useState } from 'react';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
+import { printWrapperA4, printHeader, logoBox, documentTitle, documentSubtitle, titleAccent, sectionTitle, documentMetaTable, documentMetaLabel, documentMetaValue, dividerThick, dividerThin, tableStyle, tableHeaderAccent, tableHeaderCell, tableCell, highlightRow, signatureBlockWide, signatureLine } from './utils/printStyles';
 
 const CetakPengiriman = forwardRef((props, ref) => {
   const printRef = useRef();
@@ -72,19 +73,11 @@ const CetakPengiriman = forwardRef((props, ref) => {
       {/* A4 Container for PDF generation */}
       <div 
         ref={printRef}
-        style={{
-          width: '210mm',
-          minHeight: '297mm',
-          padding: '15mm 20mm',
-          backgroundColor: '#ffffff',
-          color: '#000000',
-          fontFamily: 'Arial, sans-serif',
-          boxSizing: 'border-box'
-        }}
+        style={printWrapperA4}
       >
         {/* Kop Surat */}
-        <div style={{ display: 'flex', alignItems: 'center', marginBottom: '5px' }}>
-          <div style={{ width: '80px', height: '80px', marginRight: '20px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={printHeader}>
+          <div style={logoBox}>
             <svg viewBox="0 0 200 280" xmlns="http://www.w3.org/2000/svg" style={{ width: '100%', height: '100%' }}>
               <polygon points="100,30 170,220 30,220" fill="none" stroke="#0052CC" strokeWidth="12" strokeLinejoin="round"/>
               <line x1="100" y1="30" x2="100" y2="150" stroke="#0052CC" strokeWidth="8" strokeLinecap="round"/>
@@ -93,8 +86,8 @@ const CetakPengiriman = forwardRef((props, ref) => {
             </svg>
           </div>
           <div>
-            <h1 style={{ margin: 0, color: '#000080', fontSize: '26px', fontWeight: 'bold' }}>PT. BINTANG PLASTIK SEMPURNA</h1>
-            <p style={{ margin: '5px 0', fontSize: '14px', fontStyle: 'italic', fontWeight: 'bold', color: '#000' }}>Spesialis Plastic Injection & Molding</p>
+            <h1 style={documentTitle}>PT. BINTANG PLASTIK SEMPURNA</h1>
+            <p style={documentSubtitle}>Spesialis Plastic Injection & Molding</p>
             <p style={{ margin: '2px 0', fontSize: '12px' }}>Jl. Pertamina No.09 Kp. Ciapus RT.002 RW.005 Desa Panongan</p>
             <p style={{ margin: '2px 0', fontSize: '12px' }}>Kecamatan Panongan Kabupaten Tangerang - Banten</p>
             <p style={{ margin: '2px 0', fontSize: '12px' }}>Telp: 021-12345678 | Email: info@bintangplastiksempurna.com</p>
@@ -115,23 +108,23 @@ const CetakPengiriman = forwardRef((props, ref) => {
         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '20px', fontSize: '14px' }}>
           {/* Kolom Kiri */}
           <div style={{ width: '48%' }}>
-            <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+            <table style={documentMetaTable}>
               <tbody>
                 <tr>
-                  <td style={{ padding: '4px 10px 4px 0', width: '130px' }}>No. Transaksi</td>
-                  <td>: {printData.no_transaksi}</td>
+                  <td style={{ ...documentMetaLabel, width: '130px' }}>No. Transaksi</td>
+                  <td style={documentMetaValue}>: {printData.no_transaksi}</td>
                 </tr>
                 <tr>
-                  <td style={{ padding: '4px 10px 4px 0' }}>Tanggal Pengiriman</td>
-                  <td>: {printData.tanggal}</td>
+                  <td style={documentMetaLabel}>Tanggal Pengiriman</td>
+                  <td style={documentMetaValue}>: {printData.tanggal}</td>
                 </tr>
                 <tr>
-                  <td style={{ padding: '4px 10px 4px 0' }}>No. Kendaraan</td>
-                  <td>: {printData.no_kendaraan}</td>
+                  <td style={documentMetaLabel}>No. Kendaraan</td>
+                  <td style={documentMetaValue}>: {printData.no_kendaraan}</td>
                 </tr>
                 <tr>
-                  <td style={{ padding: '4px 10px 4px 0' }}>Nama Sopir</td>
-                  <td>: {printData.sopir}</td>
+                  <td style={documentMetaLabel}>Nama Sopir</td>
+                  <td style={documentMetaValue}>: {printData.sopir}</td>
                 </tr>
               </tbody>
             </table>
@@ -139,19 +132,19 @@ const CetakPengiriman = forwardRef((props, ref) => {
           
           {/* Kolom Kanan */}
           <div style={{ width: '48%' }}>
-            <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+            <table style={documentMetaTable}>
               <tbody>
                 <tr>
-                  <td style={{ padding: '4px 10px 4px 0', width: '100px', verticalAlign: 'top' }}>Kepada</td>
-                  <td style={{ verticalAlign: 'top' }}>: {printData.kepada}</td>
+                  <td style={{ ...documentMetaLabel, width: '100px', verticalAlign: 'top' }}>Kepada</td>
+                  <td style={documentMetaValue}>: {printData.kepada}</td>
                 </tr>
                 <tr>
-                  <td style={{ padding: '4px 10px 4px 0', verticalAlign: 'top' }}>Alamat Tujuan</td>
-                  <td style={{ verticalAlign: 'top' }}>: {printData.alamat}</td>
+                  <td style={{ ...documentMetaLabel, verticalAlign: 'top' }}>Alamat Tujuan</td>
+                  <td style={documentMetaValue}>: {printData.alamat}</td>
                 </tr>
                 <tr>
-                  <td style={{ padding: '4px 10px 4px 0', verticalAlign: 'top' }}>Status</td>
-                  <td style={{ verticalAlign: 'top' }}>: {printData.status}</td>
+                  <td style={{ ...documentMetaLabel, verticalAlign: 'top' }}>Status</td>
+                  <td style={documentMetaValue}>: {printData.status}</td>
                 </tr>
               </tbody>
             </table>
@@ -163,8 +156,8 @@ const CetakPengiriman = forwardRef((props, ref) => {
 
         {/* Tabel Detail Barang */}
         <div style={{ marginBottom: '20px' }}>
-          <h3 style={{ margin: '0 0 10px 0', fontSize: '14px', fontWeight: 'bold' }}>DETAIL BARANG</h3>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+          <h3 style={sectionTitle}>DETAIL BARANG</h3>
+          <table style={tableStyle}>
             <thead>
               <tr style={{ backgroundColor: '#ADD8E6', color: '#000' }}>
                 <th style={{ border: '1px solid #000', padding: '8px', textAlign: 'left', width: '35%' }}>Nama Barang</th>
@@ -195,23 +188,18 @@ const CetakPengiriman = forwardRef((props, ref) => {
 
         {/* Footer & Tanda Tangan */}
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', marginTop: '30px', textAlign: 'center' }}>
-          {/* Penerima */}
-          <div style={{ width: '30%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+          <div style={signatureBlockWide}>
             <p style={{ margin: '0 0 70px 0', fontWeight: 'bold' }}>Penerima,</p>
-            <div style={{ width: '80%', borderBottom: '1px solid #000' }}></div>
+            <div style={signatureLine}></div>
           </div>
-          
-          {/* Sopir */}
-          <div style={{ width: '30%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+          <div style={signatureBlockWide}>
             <p style={{ margin: '0 0 70px 0', fontWeight: 'bold' }}>Sopir,</p>
-            <div style={{ width: '80%', borderBottom: '1px solid #000' }}></div>
+            <div style={signatureLine}></div>
             {printData.sopir !== '-' && <p style={{ margin: '5px 0 0 0', fontSize: '12px' }}>({printData.sopir})</p>}
           </div>
-
-          {/* Hormat Kami */}
-          <div style={{ width: '30%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+          <div style={signatureBlockWide}>
             <p style={{ margin: '0 0 70px 0', fontWeight: 'bold' }}>Hormat Kami,</p>
-            <div style={{ width: '80%', borderBottom: '1px solid #000' }}></div>
+            <div style={signatureLine}></div>
           </div>
         </div>
 

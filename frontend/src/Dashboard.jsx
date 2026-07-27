@@ -3,7 +3,8 @@ import api from './api';
 import { io } from 'socket.io-client';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar } from 'recharts';
 import { Users, DollarSign, ShoppingCart, ArrowDown, ArrowUp, Loader2, Activity, Package, CheckCircle, Truck, Shield, Bike, BarChart3, Factory } from 'lucide-react';
-const formatCurrency = (value) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(value);
+import { formatRupiah } from './utils/format';
+const formatCurrency = (value) => formatRupiah(value);
 
 const formatYAxis = (value) => {
   if (value >= 1000000000) return `${(value / 1000000000).toFixed(1).replace(/\.0$/, '')}M`;

@@ -1,25 +1,35 @@
 const { Sequelize } = require('sequelize');
 
-const db = new Sequelize('db_bintang_plastik', 'root', '', {
-    host: 'localhost',
-    port: 3306,
+const database = process.env.DB_NAME || 'db_bintang_plastik';
+const username = process.env.DB_USER || 'root';
+const password = process.env.DB_PASSWORD || '';
+const host = process.env.DB_HOST || 'localhost';
+const port = Number(process.env.DB_PORT || 3306);
+
+if (!database) {
+    throw new Error('Environment variable DB_NAME is required');
+}
+
+const db = new Sequelize(database, username, password, {
+    host,
+    port,
     dialect: 'mysql',
     
     logging: process.env.NODE_ENV === 'development' ? console.log : false,
     
     // Connection pool settings - untuk manage multiple connections
     pool: {
-        max: 5,              // Maximum number of connections
-        min: 0,              // Minimum number of connections  
-        acquire: 30000,      // Time to acquire connection (ms)
-        idle: 10000          // Time before idle connection is released (ms)
+        max: 5,
+        min: 0,
+        acquire: 30000,
+        idle: 10000
     },
     
     // Connection timeout settings
     dialectOptions: {
-        connectTimeout: 10000,  // 10 seconds connection timeout
-        timezone: '+07:00',     // Set timezone to WIB
-        dateStrings: true       // Return DATETIME as strings
+        connectTimeout: 10000,
+        timezone: '+07:00',
+        dateStrings: true
     },
     
     // Timezone
