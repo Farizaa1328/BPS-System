@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { User, Lock, Palette, Bell, Save, Shield, Volume2, VolumeX } from 'lucide-react';
 import api from './api';
+import { getAdminWhatsappPhone, setAdminWhatsappPhone } from './utils/contactAdmin';
+import { getLoginHistory } from './utils/loginHistory';
 
 const Settings = ({ theme, toggleTheme }) => {
   const [activeTab, setActiveTab] = useState('profile');
@@ -14,8 +16,41 @@ const Settings = ({ theme, toggleTheme }) => {
     email: userEmail,
     name: userEmail.split('@')[0],
     phone: '',
+    company: localStorage.getItem('profileCompany') || '',
+    address: localStorage.getItem('profileAddress') || '',
+    joinedAt: localStorage.getItem('profileJoinedAt') || new Date().toISOString(),
     profilePhotoFile: null
   });
+  const loginHistory = getLoginHistory();
+
+  useEffect(() => {
+    const loadProfile = async () => {
+      try {
+        const response = await api.get('/auth/profile');
+        const user = response.data?.user;
+        if (!user) return;
+
+        setProfileData(prev => ({
+          ...prev,
+          email: user.email || prev.email,
+          name: user.name || prev.name,
+          phone: user.phone || '',
+          company: user.company || localStorage.getItem('profileCompany') || '',
+          address: user.address || localStorage.getItem('profileAddress') || '',
+          joinedAt: user.joinedAt || localStorage.getItem('profileJoinedAt') || prev.joinedAt,
+          profilePhotoUrl: user.profilePhoto || prev.profilePhotoUrl
+        }));
+
+        localStorage.setItem('profileCompany', user.company || '');
+        localStorage.setItem('profileAddress', user.address || '');
+        localStorage.setItem('profileJoinedAt', user.joinedAt || '');
+      } catch {
+        console.warn('Gagal memuat profil dari server, memakai data lokal.');
+      }
+    };
+
+    loadProfile();
+  }, []);
 
   // Password State
   const [passwordData, setPasswordData] = useState({
@@ -28,7 +63,8 @@ const Settings = ({ theme, toggleTheme }) => {
   const [notifSettings, setNotifSettings] = useState({
     volume: parseInt(localStorage.getItem('notifVolume') || '100'),
     muted: localStorage.getItem('notifMuted') === 'true',
-    soundType: localStorage.getItem('notifSoundType') || 'default'
+    soundType: localStorage.getItem('notifSoundType') || 'default',
+    adminWhatsappPhone: getAdminWhatsappPhone()
   });
 
   const handleProfileSave = async (e) => {
@@ -39,6 +75,9 @@ const Settings = ({ theme, toggleTheme }) => {
       const formData = new FormData();
       formData.append('name', profileData.name);
       formData.append('phone', profileData.phone);
+      formData.append('company', profileData.company || '');
+      formData.append('address', profileData.address || '');
+      formData.append('joinedAt', profileData.joinedAt || new Date().toISOString().slice(0, 10));
       if (profileData.profilePhotoFile) {
         formData.append('profilePhoto', profileData.profilePhotoFile);
       }
@@ -49,6 +88,9 @@ const Settings = ({ theme, toggleTheme }) => {
 
       if (res.data && res.data.user) {
          localStorage.setItem('profilePhoto', res.data.user.profilePhoto || '');
+         localStorage.setItem('profileCompany', res.data.user.company || '');
+         localStorage.setItem('profileAddress', res.data.user.address || '');
+         localStorage.setItem('profileJoinedAt', res.data.user.joinedAt || new Date().toISOString());
       }
 
       setMessage('Profil berhasil diperbarui!');
@@ -77,7 +119,7 @@ const Settings = ({ theme, toggleTheme }) => {
         setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
         setLoading(false);
       }, 1000);
-    } catch (error) {
+    } catch {
       setMessage('Gagal mengubah password.');
       setLoading(false);
     }
@@ -88,6 +130,7 @@ const Settings = ({ theme, toggleTheme }) => {
     localStorage.setItem('notifVolume', notifSettings.volume.toString());
     localStorage.setItem('notifMuted', notifSettings.muted.toString());
     localStorage.setItem('notifSoundType', notifSettings.soundType);
+    setAdminWhatsappPhone(notifSettings.adminWhatsappPhone);
     setMessage('Pengaturan notifikasi berhasil disimpan!');
     setTimeout(() => setMessage(''), 3000);
   };
@@ -264,6 +307,16 @@ const Settings = ({ theme, toggleTheme }) => {
                 />
               </div>
               <div className="form-group">
+                <label className="form-label">Role</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  value={String(role || '-').toUpperCase()}
+                  disabled
+                  title="Role dikelola oleh Administrator"
+                />
+              </div>
+              <div className="form-group">
                 <label className="form-label">Nomor Telepon</label>
                 <input 
                   type="text" 
@@ -273,10 +326,64 @@ const Settings = ({ theme, toggleTheme }) => {
                   onChange={(e) => setProfileData({...profileData, phone: e.target.value})} 
                 />
               </div>
+              <div className="form-group">
+                <label className="form-label">Perusahaan</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder="Nama perusahaan"
+                  value={profileData.company}
+                  onChange={(e) => setProfileData({...profileData, company: e.target.value})}
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Tanggal Bergabung</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  value={new Date(profileData.joinedAt).toLocaleDateString('id-ID')}
+                  disabled
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Alamat</label>
+                <textarea
+                  className="form-control"
+                  placeholder="Alamat lengkap"
+                  value={profileData.address}
+                  onChange={(e) => setProfileData({...profileData, address: e.target.value})}
+                  style={{ minHeight: 96 }}
+                />
+              </div>
               <button type="submit" className="btn btn-primary" style={{ alignSelf: 'flex-start' }} disabled={loading}>
                 <Save size={18} /> Simpan Profil
               </button>
             </form>
+
+            <div style={{ marginTop: 34 }}>
+              <div className="settings-header" style={{ marginBottom: 16 }}>
+                <h3 style={{ fontSize: '1.15rem' }}>Riwayat Login</h3>
+                <p>Aktivitas login terakhir yang tersimpan pada browser ini.</p>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxWidth: 640 }}>
+                {loginHistory.length > 0 ? loginHistory.map(item => (
+                  <div key={item.id} style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 12, alignItems: 'center', padding: '14px 16px', borderRadius: 14, background: 'var(--bg-secondary)', border: '1px solid var(--border-card)' }}>
+                    <div>
+                      <strong style={{ color: 'var(--text-strong)' }}>{item.email || 'Login akun'}</strong>
+                      <div style={{ color: 'var(--text-muted)', fontSize: 13, marginTop: 4 }}>{item.device}</div>
+                    </div>
+                    <div style={{ textAlign: 'right', color: 'var(--text-muted)', fontSize: 13 }}>
+                      <div>{new Date(item.loggedAt).toLocaleDateString('id-ID')}</div>
+                      <div>{new Date(item.loggedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</div>
+                    </div>
+                  </div>
+                )) : (
+                  <div className="empty-state" style={{ padding: 24, maxWidth: 640 }}>
+                    <p style={{ margin: 0 }}>Belum ada riwayat login di browser ini.</p>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         )}
 
@@ -367,6 +474,20 @@ const Settings = ({ theme, toggleTheme }) => {
               <p>Atur preferensi pemberitahuan sistem Anda.</p>
             </div>
             <form className="settings-form" onSubmit={handleNotifSave}>
+              <div className="form-group">
+                <label className="form-label">Nomor WhatsApp Admin</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  value={notifSettings.adminWhatsappPhone}
+                  onChange={(e) => setNotifSettings({...notifSettings, adminWhatsappPhone: e.target.value})}
+                  placeholder="Contoh: 6282121965278"
+                />
+                <small style={{ color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                  Nomor ini dipakai oleh tombol Hubungi Admin di Login, Dashboard, dan Bantuan. Format 08 akan otomatis disimpan sebagai 62.
+                </small>
+              </div>
+
               <div className="form-group">
                 <label className="form-label">Jenis Suara Notifikasi</label>
                 <select 

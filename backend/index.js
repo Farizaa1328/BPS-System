@@ -26,6 +26,7 @@ const Memo = require('./models/Memo');
 const User = require('./models/User');
 const Trash = require('./models/Trash');
 const Notification = require('./models/Notification');
+const WebsiteUpdate = require('./models/WebsiteUpdate');
 
 // --- SETUP HOOKS REKAPAN OTOMATIS ---
 const getMonthName = (dateStr) => {
@@ -176,12 +177,17 @@ const publishActivity = async (payload) => {
     };
 
     try {
-        await Notification.create({
+        const savedNotification = await Notification.create({
             title: `Pembaruan Data: ${notification.module}`,
             message: notification.message,
             type: getNotificationType(notification.action),
             userId: null
         });
+        notification.id = savedNotification.id;
+        notification.title = savedNotification.title;
+        notification.type = savedNotification.type;
+        notification.isRead = savedNotification.isRead;
+        notification.createdAt = savedNotification.createdAt;
     } catch (error) {
         console.error('Gagal menyimpan aktivitas:', error.message);
     }
@@ -432,8 +438,8 @@ app.get('/api/faktur', protect, async (req, res) => {
     catch (error) { res.status(500).json({ message: error.message }); }
 });
 app.post('/api/faktur/selected', protect, handleGetSelected(Faktur));
-app.post('/api/faktur', protect, authorize('admin', 'user'), handlePost(Faktur, "Faktur Berhasil Disimpan", "Faktur"));
-app.put('/api/faktur/:id', protect, authorize('admin', 'user'), handlePut(Faktur, "Faktur Berhasil Diperbarui", "Faktur"));
+app.post('/api/faktur', protect, authorize('admin'), handlePost(Faktur, "Faktur Berhasil Disimpan", "Faktur"));
+app.put('/api/faktur/:id', protect, authorize('admin'), handlePut(Faktur, "Faktur Berhasil Diperbarui", "Faktur"));
 app.delete('/api/faktur/:id', protect, authorize('admin'), handleDelete(Faktur, "Faktur Berhasil Dihapus", "Faktur"));
 
 // --- MODUL PENERBITAN FAKTUR ---
@@ -442,8 +448,8 @@ app.get('/api/penerbitan-faktur', protect, async (req, res) => {
     catch (error) { res.status(500).json({ message: error.message }); }
 });
 app.post('/api/penerbitan-faktur/selected', protect, handleGetSelected(PenerbitanFaktur));
-app.post('/api/penerbitan-faktur', protect, authorize('admin', 'user'), handlePost(PenerbitanFaktur, "Penerbitan Faktur Berhasil Disimpan", "Penerbitan"));
-app.put('/api/penerbitan-faktur/:id', protect, authorize('admin', 'user'), handlePut(PenerbitanFaktur, "Penerbitan Faktur Berhasil Diperbarui", "Penerbitan"));
+app.post('/api/penerbitan-faktur', protect, authorize('admin'), handlePost(PenerbitanFaktur, "Penerbitan Faktur Berhasil Disimpan", "Penerbitan"));
+app.put('/api/penerbitan-faktur/:id', protect, authorize('admin'), handlePut(PenerbitanFaktur, "Penerbitan Faktur Berhasil Diperbarui", "Penerbitan"));
 app.delete('/api/penerbitan-faktur/:id', protect, authorize('admin'), handleDelete(PenerbitanFaktur, "Penerbitan Faktur Berhasil Dihapus", "Penerbitan"));
 
 // --- MODUL PRODUKSI ---
@@ -782,6 +788,10 @@ app.use('/api/upload-excel', uploadRoutes);
 const notificationRoutes = require('./routes/notificationRoutes');
 app.use('/api/notifications', notificationRoutes);
 
+// --- MODUL UPDATE WEBSITE ---
+const websiteUpdateRoutes = require('./routes/websiteUpdateRoutes');
+app.use('/api/website-updates', websiteUpdateRoutes);
+
 // --- MODUL AUTH ---
 const authController = require('./controllers/authController');
 app.use('/api/auth', authRoutes);
@@ -818,7 +828,7 @@ db.authenticate()
         const models = [
             Customer, Supplier, Rekapan, Faktur, Produksi, BahanBaku, DetailProduksi,
             SuratJalan, Operasional, PembelianBahan, PenerbitanFaktur, 
-            Pengiriman, Memo, User, Trash, Notification
+            Pengiriman, Memo, User, Trash, Notification, WebsiteUpdate
         ];
 
         for (const model of models) {

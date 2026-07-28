@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { Mail, Lock, Loader2, Phone, MessageCircle, ShieldCheck, ArrowRight, Eye, EyeOff } from 'lucide-react';
+import { Mail, Lock, Loader2, Phone, MessageCircle, ShieldCheck, ArrowRight, Eye, EyeOff, Clock3, Ban } from 'lucide-react';
 import api from '../api';
 import bpsPhoto from '../assets/bps-depan.png';
 import bpsLogo from '../assets/bps-logo-new.png';
+import { buildAdminWhatsappUrl } from '../utils/contactAdmin';
+import { recordLoginHistory } from '../utils/loginHistory';
 
 function Login() {
   const [useEmail, setUseEmail] = useState(true);
@@ -13,7 +15,10 @@ function Login() {
   const [showSecurityInfo, setShowSecurityInfo] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [accountStatus, setAccountStatus] = useState(null);
   const navigate = useNavigate();
+
+  const adminWhatsappUrl = buildAdminWhatsappUrl({ email: identifier });
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -25,6 +30,7 @@ function Login() {
     
     setLoading(true);
     setError('');
+    setAccountStatus(null);
 
     try {
       const payload = { password };
@@ -43,10 +49,23 @@ function Login() {
         } else {
           localStorage.removeItem('userEmail');
         }
+        try {
+          const base64Url = response.data.token.split('.')[1];
+          const decoded = JSON.parse(atob(base64Url.replace(/-/g, '+').replace(/_/g, '/')));
+          localStorage.setItem('role', decoded.role || '');
+          recordLoginHistory({ email: decoded.email || cleanIdentifier, role: decoded.role || '' });
+        } catch {
+          recordLoginHistory({ email: cleanIdentifier, role: '' });
+        }
         // Optionally store user details
         navigate('/');
       }
     } catch (err) {
+      const status = err.response?.data?.status;
+      if (status === 'pending' || status === 'blocked') {
+        setAccountStatus(status);
+        return;
+      }
       setError(
         err.response?.data?.message ||
         (err.request ? 'Tidak bisa terhubung ke server backend. Pastikan backend berjalan di port 5000.' : 'Terjadi kesalahan saat login')
@@ -1804,6 +1823,18 @@ function Login() {
         </div>
 
         {error && <div className="login-error">{error}</div>}
+        {accountStatus && (
+          <div className="login-error" style={{ textAlign: 'left', background: accountStatus === 'pending' ? '#fffbeb' : '#fef2f2', borderColor: accountStatus === 'pending' ? '#fde68a' : '#fecaca', color: accountStatus === 'pending' ? '#92400e' : '#991b1b' }}>
+            <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+              <div style={{ marginTop: 2 }}>{accountStatus === 'pending' ? <Clock3 size={22} /> : <Ban size={22} />}</div>
+              <div>
+                <strong>{accountStatus === 'pending' ? 'Akun Menunggu Persetujuan' : 'Akun Diblokir'}</strong>
+                <p style={{ margin: '6px 0 8px', lineHeight: 1.5 }}>{accountStatus === 'pending' ? 'Terima kasih telah mendaftar. Akun Anda sedang diperiksa Administrator.' : 'Akun Anda telah dinonaktifkan Administrator. Hubungi Admin apabila terjadi kesalahan.'}</p>
+                {accountStatus === 'pending' && <span className="badge" style={{ background: '#fef3c7', color: '#92400e' }}>Pending Approval</span>}
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="login-toggle">
           <button 
@@ -1868,7 +1899,7 @@ function Login() {
           </button>
         </form>
 
-        <a href="https://wa.me/6282121965278" target="_blank" rel="noopener noreferrer" className="contact-admin-btn">
+        <a href={adminWhatsappUrl} target="_blank" rel="noopener noreferrer" className="contact-admin-btn">
           <MessageCircle size={18} />
           Hubungi Admin via WhatsApp
         </a>

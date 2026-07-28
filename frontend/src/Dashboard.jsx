@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import api from './api';
 import { io } from 'socket.io-client';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar } from 'recharts';
-import { Users, DollarSign, ShoppingCart, ArrowDown, ArrowUp, Loader2, Activity, Package, CheckCircle, Truck, Shield, Bike, BarChart3, Factory } from 'lucide-react';
+import { Users, DollarSign, ShoppingCart, ArrowDown, ArrowUp, Loader2, Activity, Package, CheckCircle, Truck, Shield, Bike, BarChart3, Factory, Plus, FileText } from 'lucide-react';
 import { formatRupiah } from './utils/format';
 const formatCurrency = (value) => formatRupiah(value);
 
@@ -12,8 +12,6 @@ const formatYAxis = (value) => {
   if (value >= 1000) return `${(value / 1000).toFixed(1).replace(/\.0$/, '')}rb`;
   return value;
 };
-
-const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#f97316', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6'];
 
 const TIME_FILTERS = [
   { id: '1day', label: '1 Hari' },
@@ -45,7 +43,7 @@ const getStatusIconComponent = (status, size = 18) => {
   return <Package size={size} />;
 };
 
-function Dashboard({ role, userEmail }) {
+function Dashboard({ role, userEmail, onQuickCreate }) {
   const [stats, setStats] = useState({
     totalCustomers: 0,
     totalSuppliers: 0,
@@ -158,18 +156,6 @@ function Dashboard({ role, userEmail }) {
       .filter(item => filterByDate(item.tanggal))
       .reduce((sum, item) => sum + (Number(item.keluar) || 0), 0);
 
-    const expenseByCategory = operasional
-      .filter(item => filterByDate(item.tanggal) && (Number(item.keluar) || 0) > 0)
-      .reduce((acc, item) => {
-          const category = item.item || 'Lain-lain';
-          acc[category] = (acc[category] || 0) + Number(item.keluar);
-          return acc;
-      }, {});
-    
-    const pieData = Object.keys(expenseByCategory)
-      .map(key => ({ name: key, value: expenseByCategory[key] }))
-      .sort((a, b) => b.value - a.value);
-
     const summary = {};
     
     if (isMonthlyFilter(timeFilter)) {
@@ -269,8 +255,6 @@ function Dashboard({ role, userEmail }) {
     // Role Specific Logic
     let personalTotal = 0;
     let personalPending = 0;
-    let specificPieData = [];
-
     if (role === 'customer') {
       // 1. Filter Pengiriman milik customer ini
       const myOrders = pengiriman.filter(p => 
@@ -289,7 +273,7 @@ function Dashboard({ role, userEmail }) {
         acc[s] = (acc[s] || 0) + 1;
         return acc;
       }, {});
-      specificPieData = Object.keys(statusGroups).map(key => ({ name: key, value: statusGroups[key] }));
+      setExpensePieData(Object.keys(statusGroups).map(key => ({ name: key, value: statusGroups[key] })));
 
       // 3. Bangun Aktivitas Khusus Customer (Hanya pengiriman & faktur terkait)
       const customerActivities = myOrders.map(o => ({
@@ -302,8 +286,6 @@ function Dashboard({ role, userEmail }) {
       })).sort((a, b) => b.date - a.date);
       
       setRecentActivities(customerActivities.slice(0, 6));
-      setExpensePieData(specificPieData); // Gunakan slot pie data untuk status
-
     } else if (role === 'supplier') {
       const myDeliveries = pembelian.filter(p => 
         p.sumber_data?.toLowerCase().includes(userEmail?.toLowerCase())
@@ -313,10 +295,11 @@ function Dashboard({ role, userEmail }) {
       
       activities.sort((a, b) => b.date - a.date);
       setRecentActivities(activities.filter(a => a.type.includes('Supplier')).slice(0, 6));
+      setExpensePieData([]);
     } else {
       activities.sort((a, b) => b.date - a.date);
       setRecentActivities(activities.slice(0, 6));
-      setExpensePieData(pieData);
+      setExpensePieData([]);
     }
 
     setStats({
@@ -341,9 +324,16 @@ function Dashboard({ role, userEmail }) {
     );
   }
 
-  const isStaff = role === 'admin' || role === 'user';
+  const isStaff = role === 'admin';
 
   const filters = TIME_FILTERS;
+  const cashBalance = stats.periodRevenue - stats.periodExpense;
+  const quickActions = [
+    { label: 'Tambah Faktur', menu: 'Faktur', icon: FileText, tone: '#2563eb' },
+    { label: 'Tambah Pembelian', menu: 'Pembelian', icon: ShoppingCart, tone: '#22c55e' },
+    { label: 'Tambah Produksi', menu: 'Produksi', icon: Factory, tone: '#f59e0b' },
+    { label: 'Tambah Surat Jalan', menu: 'Surat Jalan', icon: Truck, tone: '#ef4444' }
+  ];
 
   // RENDER UNTUK CUSTOMER
   if (role === 'customer') {
@@ -631,7 +621,7 @@ function Dashboard({ role, userEmail }) {
       </div>
 
       {/* Key Performance Indicators */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-6 mb-8">
         <div className="dash-card">
           <div className="flex justify-between items-start mb-4">
             <div className="w-12 h-12 rounded-2xl flex items-center justify-center" style={{ background: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6' }}>
@@ -676,6 +666,20 @@ function Dashboard({ role, userEmail }) {
 
         <div className="dash-card">
           <div className="flex justify-between items-start mb-4">
+            <div className="w-12 h-12 rounded-2xl flex items-center justify-center" style={{ background: 'rgba(37, 99, 235, 0.1)', color: '#2563eb' }}>
+              <DollarSign size={24} />
+            </div>
+            <span className="flex items-center text-xs font-bold px-2 py-1 rounded-lg" style={{ background: cashBalance >= 0 ? 'rgba(34, 197, 94, 0.1)' : 'rgba(239, 68, 68, 0.1)', color: cashBalance >= 0 ? '#22c55e' : '#ef4444' }}>
+              Saldo
+            </span>
+          </div>
+          <p className="text-sm font-medium mb-1" style={{ color: 'var(--text-muted)' }}>Saldo Kas</p>
+          <h3 className="text-2xl font-extrabold" style={{ color: 'var(--text-strong)' }}>{formatYAxis(Math.abs(cashBalance))}</h3>
+          <p className="text-xs mt-2" style={{ color: 'var(--text-muted)' }}>{formatCurrency(cashBalance)}</p>
+        </div>
+
+        <div className="dash-card">
+          <div className="flex justify-between items-start mb-4">
             <div className="w-12 h-12 rounded-2xl flex items-center justify-center" style={{ background: 'rgba(168, 85, 247, 0.1)', color: '#a855f7' }}>
               <ShoppingCart size={24} />
             </div>
@@ -688,6 +692,24 @@ function Dashboard({ role, userEmail }) {
           <p className="text-xs mt-2" style={{ color: 'var(--text-muted)' }}>Supplier aktif</p>
         </div>
       </div>
+
+      {role === 'admin' && (
+        <div className="quick-actions-card mb-8">
+          <div>
+            <h4>Quick Action</h4>
+            <p>Akses cepat untuk pekerjaan yang paling sering dilakukan.</p>
+          </div>
+          <div className="quick-actions-grid">
+            {quickActions.map(({ label, menu, icon: Icon, tone }) => (
+              <button key={menu} type="button" className="quick-action-btn" onClick={() => onQuickCreate?.(menu)} style={{ '--quick-tone': tone }}>
+                <span><Icon size={18} /></span>
+                <strong>{label}</strong>
+                <Plus size={16} />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Charts & Analysis Section */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -741,69 +763,14 @@ function Dashboard({ role, userEmail }) {
           </div>
         </div>
 
-        {/* Right Column: Expense Breakdown & Recent Activities */}
-        <div className="flex flex-col gap-6">
-          {/* Expense Category Breakdown */}
-          <div className="dash-card flex flex-col h-[320px]">
-            <h4 className="text-lg font-bold mb-2" style={{ color: 'var(--text-strong)' }}>Kategori Pengeluaran</h4>
-            
-            <div className="h-[180px] w-full flex-shrink-0">
-              {expensePieData.length > 0 ? (
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie 
-                      data={expensePieData} 
-                      dataKey="value" 
-                      nameKey="name" 
-                      cx="50%" 
-                      cy="50%" 
-                      innerRadius={50} 
-                      outerRadius={75} 
-                      paddingAngle={4} 
-                      stroke="none"
-                    >
-                      {expensePieData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                      ))}
-                    </Pie>
-                    <Tooltip 
-                      contentStyle={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)', borderRadius: '12px', boxShadow: 'var(--shadow-lg)' }}
-                      itemStyle={{ color: 'var(--text-strong)', fontWeight: 'bold' }}
-                      formatter={(value) => formatCurrency(value)} 
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-sm" style={{ color: 'var(--text-muted)' }}>
-                  Tidak ada data pengeluaran
-                </div>
-              )}
-            </div>
-
-            {/* Scrollable Legend */}
-            <div className="mt-2 flex-1 overflow-y-auto max-h-[100px] custom-scrollbar pr-2">
-              {expensePieData.length > 0 ? expensePieData.map((item, index) => (
-                <div key={index} className="flex justify-between items-center mb-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: COLORS[index % COLORS.length] }}></div>
-                    <span className="text-sm font-semibold truncate max-w-[100px]" style={{ color: 'var(--text-muted)' }} title={item.name}>{item.name}</span>
-                  </div>
-                  <span className="text-sm font-bold" style={{ color: 'var(--text-strong)' }}>{formatYAxis(item.value)}</span>
-                </div>
-              )) : (
-                <div className="text-xs text-center py-2" style={{ color: 'var(--text-muted)' }}>Tidak ada data</div>
-              )}
-            </div>
-          </div>
-
-          {/* Recent Activities */}
-          <div className="dash-card flex flex-col flex-1 min-h-[250px]">
+        {/* Right Column: Recent Activities */}
+        <div className="lg:col-span-1 dash-card flex flex-col min-h-[430px]">
             <div className="flex items-center justify-between mb-4">
               <h4 className="text-lg font-bold" style={{ color: 'var(--text-strong)' }}>Aktivitas Terbaru</h4>
               <Activity size={20} style={{ color: 'var(--primary)' }} />
             </div>
             
-            <div className="flex flex-col gap-4 overflow-y-auto custom-scrollbar pr-2 max-h-[220px]">
+            <div className="flex flex-col gap-4 overflow-y-auto custom-scrollbar pr-2 flex-1">
               {recentActivities.length > 0 ? recentActivities.map((act) => (
                 <div key={act.id} className="flex items-start gap-3 pb-3 border-b" style={{ borderColor: 'var(--border-card)' }}>
                   <div className="w-2 h-2 rounded-full mt-1.5 flex-shrink-0" style={{ 
@@ -823,8 +790,6 @@ function Dashboard({ role, userEmail }) {
                 <p className="text-sm text-center mt-4" style={{ color: 'var(--text-muted)' }}>Belum ada aktivitas.</p>
               )}
             </div>
-          </div>
-
         </div>
       </div>
     </div>
@@ -857,6 +822,76 @@ const dashboardStyles = `
     box-shadow: var(--shadow-md);
   }
 
+  .quick-actions-card {
+    display: grid;
+    grid-template-columns: minmax(180px, 0.8fr) minmax(0, 1.6fr);
+    gap: 18px;
+    align-items: center;
+    background: var(--bg-card);
+    border: 1px solid var(--border-card);
+    border-radius: 20px;
+    padding: 20px;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .quick-actions-card h4 {
+    margin: 0 0 6px;
+    color: var(--text-strong);
+    font-size: 1.05rem;
+    font-weight: 800;
+  }
+
+  .quick-actions-card p {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.88rem;
+    line-height: 1.55;
+  }
+
+  .quick-actions-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .quick-action-btn {
+    min-height: 72px;
+    border: 1px solid var(--border-card);
+    border-radius: 16px;
+    background: var(--bg-secondary);
+    color: var(--text-strong);
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 10px;
+    padding: 12px;
+    cursor: pointer;
+    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    text-align: left;
+  }
+
+  .quick-action-btn:hover {
+    transform: translateY(-2px);
+    border-color: var(--quick-tone);
+    box-shadow: var(--shadow-md);
+  }
+
+  .quick-action-btn span {
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--quick-tone) 14%, transparent);
+    color: var(--quick-tone);
+  }
+
+  .quick-action-btn strong {
+    font-size: 0.88rem;
+    line-height: 1.25;
+  }
+
   .welcome-banner {
     background: linear-gradient(135deg, var(--primary), var(--primary-hover));
     border-radius: 24px;
@@ -865,6 +900,15 @@ const dashboardStyles = `
     justify-content: space-between;
     align-items: center;
     box-shadow: var(--shadow-md);
+  }
+
+  @media (max-width: 1100px) {
+    .quick-actions-card { grid-template-columns: 1fr; }
+    .quick-actions-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
+  @media (max-width: 620px) {
+    .quick-actions-grid { grid-template-columns: 1fr; }
   }
 
   .icon-box {

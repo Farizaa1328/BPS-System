@@ -9,8 +9,8 @@ const defaultPassword = process.env.DEFAULT_SEED_PASSWORD || 'password123';
 const users = [
     { email: 'farfarifar28@gmail.com', role: 'admin' },
     { email: 'bintangplastiksempurna@gmail.com', role: 'admin' },
-    { email: 'testlogin@bps.com', role: 'user' },
-    { email: 'saffirafira849@gmail.com', role: 'user' },
+    { email: 'testlogin@bps.com', role: 'customer' },
+    { email: 'saffirafira849@gmail.com', role: 'supplier' },
     { email: 'farizaarlis28@gmail.com', role: 'customer' },
     { email: 'farlistiana@gmail.com', role: 'supplier' }
 ];
@@ -26,14 +26,16 @@ async function seedUsers() {
             where: { email: user.email },
             defaults: {
                 ...user,
-                password: hashedPassword
+                password: hashedPassword,
+                status: 'active'
             }
         });
 
         if (!created) {
             await record.update({
                 role: user.role,
-                password: hashedPassword
+                password: hashedPassword,
+                status: 'active'
             });
         }
 

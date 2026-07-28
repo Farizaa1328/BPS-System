@@ -1,7 +1,7 @@
 import React, { useRef, useImperativeHandle, forwardRef, useState } from 'react';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
-import { printWrapperA4, printHeader, logoBox, documentTitle, documentSubtitle, documentAddressLine, sectionTitle, sectionHeading, detailSection, documentMetaTable, documentMetaLabel, documentMetaValue, dividerThin, tableStyle, tableHeaderAccent, tableHeaderCell, tableCell, tableDataCell, tableDataCellCenter, highlightRow, signatureBlock, signatureLine } from './utils/printStyles';
+import { printWrapperA4, printHeader, logoBox, documentTitle, documentSubtitle, documentAddressLine, sectionTitle, sectionHeading, detailSection, documentMetaTable, documentMetaLabel, documentMetaValue, dividerThick, dividerThin, tableStyle, tableHeaderAccent, tableHeaderCell, tableCell, tableDataCell, tableDataCellCenter, highlightRow, signatureBlock, signatureLine } from './utils/printStyles';
 
 const CetakMemo = forwardRef((props, ref) => {
   const printRef = useRef();

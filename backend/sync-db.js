@@ -20,7 +20,8 @@ const models = [
     require('./models/Memo'),
     require('./models/User'),
     require('./models/Trash'),
-    require('./models/Notification')
+    require('./models/Notification'),
+    require('./models/WebsiteUpdate')
 ];
 
 async function removeOrphanTablespace(tableName) {

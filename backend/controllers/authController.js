@@ -27,9 +27,10 @@ const transporter = nodemailer.createTransport({
 
 exports.register = async (req, res) => {
     try {
-        let { email, phone, password } = req.body;
+        let { email, phone, password, role } = req.body;
         if (email) email = email.trim().toLowerCase();
         if (phone) phone = phone.trim();
+        role = String(role || 'customer').toLowerCase().trim();
         
         if (!email && !phone) {
             return res.status(400).json({ message: 'Email atau Nomor Telepon wajib diisi' });
@@ -37,6 +38,10 @@ exports.register = async (req, res) => {
 
         if (!password || String(password).length < 8) {
             return res.status(400).json({ message: 'Password minimal 8 karakter' });
+        }
+
+        if (!['customer', 'supplier'].includes(role)) {
+            return res.status(400).json({ message: 'Role registrasi hanya boleh Customer atau Supplier' });
         }
 
         if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -71,11 +76,24 @@ exports.register = async (req, res) => {
             email: email,
             phone: phone,
             password: hashedPassword,
-            role: 'user',
+            role,
             status: 'pending'
         });
 
-        res.status(201).json({ message: 'Registrasi berhasil. Akun menunggu persetujuan admin.', userId: newUser.id });
+        if (email) {
+            try {
+                await transporter.sendMail({
+                    from: '"BPS System" <noreply@bps-system.com>',
+                    to: email,
+                    subject: 'Registrasi BPS System Menunggu Persetujuan',
+                    text: 'Halo,\n\nTerima kasih telah melakukan registrasi.\n\nAkun Anda sedang menunggu persetujuan Administrator. Kami akan mengirimkan email kembali apabila akun telah disetujui.\n\nTerima kasih.'
+                });
+            } catch (mailError) {
+                console.error('Gagal mengirim email registrasi:', mailError.message);
+            }
+        }
+
+        res.status(201).json({ message: 'Registrasi berhasil. Akun Anda sedang menunggu persetujuan Administrator.', userId: newUser.id, status: newUser.status });
     } catch (error) {
         console.error(error);
         res.status(500).json({ message: 'Terjadi kesalahan pada server' });
@@ -121,8 +139,16 @@ exports.login = async (req, res) => {
             return res.status(401).json({ message: 'Kredensial tidak valid' });
         }
 
+        if (user.status === 'pending') {
+            return res.status(403).json({ status: 'pending', message: 'Akun Anda sedang menunggu persetujuan Administrator.' });
+        }
+
+        if (user.status === 'blocked') {
+            return res.status(403).json({ status: 'blocked', message: 'Akun Anda telah dinonaktifkan Administrator.' });
+        }
+
         if (user.status !== 'active') {
-            return res.status(403).json({ message: 'Akun belum aktif atau sedang diblokir. Hubungi administrator.' });
+            return res.status(403).json({ status: user.status, message: 'Akun tidak aktif. Hubungi administrator.' });
         }
 
         if (attemptInfo.count > 0) {
@@ -283,9 +309,35 @@ exports.changePassword = async (req, res) => {
     }
 };
 
+const buildProfileResponse = (user) => ({
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    phone: user.phone,
+    company: user.company,
+    address: user.address,
+    joinedAt: user.joinedAt || user.createdAt,
+    profilePhoto: user.profilePhoto
+});
+
+exports.getProfile = async (req, res) => {
+    try {
+        const user = await User.findByPk(req.user.id);
+        if (!user) {
+            return res.status(404).json({ message: 'User tidak ditemukan' });
+        }
+
+        res.status(200).json({ user: buildProfileResponse(user) });
+    } catch (error) {
+        console.error('Get profile error:', error);
+        res.status(500).json({ message: 'Terjadi kesalahan saat memuat profil' });
+    }
+};
+
 exports.updateProfile = async (req, res) => {
     try {
-        const { name, phone } = req.body;
+        const { name, phone, company, address, joinedAt } = req.body;
         const user = await User.findByPk(req.user.id);
         
         if (!user) {
@@ -294,6 +346,9 @@ exports.updateProfile = async (req, res) => {
 
         if (name) user.name = name; // Note: Ensure the User model has a 'name' field, currently we might only have email, phone, role
         if (phone) user.phone = phone;
+        user.company = company || null;
+        user.address = address || null;
+        if (joinedAt) user.joinedAt = joinedAt;
         
         if (req.file) {
             user.profilePhoto = `/uploads/profile_photos/${req.file.filename}`;
@@ -303,13 +358,7 @@ exports.updateProfile = async (req, res) => {
 
         res.status(200).json({ 
             message: 'Profil berhasil diperbarui.',
-            user: {
-                id: user.id,
-                email: user.email,
-                role: user.role,
-                phone: user.phone,
-                profilePhoto: user.profilePhoto
-            }
+            user: buildProfileResponse(user)
         });
     } catch (error) {
         console.error('Update profile error:', error);

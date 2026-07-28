@@ -10,6 +10,11 @@ router.use(authorize('admin'));
 router.get('/', userController.getAllUsers);
 router.get('/:id', userController.getUserById);
 router.put('/:id/role', userController.updateUserRole);
+router.put('/:id/approve', userController.updateUserStatus);
+router.put('/:id/reject', userController.updateUserStatus);
+router.put('/:id/block', userController.updateUserStatus);
+router.put('/:id/unblock', userController.updateUserStatus);
+router.put('/:id/reset-password', userController.resetUserPassword);
 router.delete('/:id', userController.deleteUser);
 
 module.exports = router;

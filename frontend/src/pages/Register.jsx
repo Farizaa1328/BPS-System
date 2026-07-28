@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { Mail, Lock, Loader2, Phone, Eye, EyeOff, ArrowRight, ShieldCheck } from 'lucide-react';
+import { Mail, Lock, Loader2, Phone, Eye, EyeOff, ArrowRight, ShieldCheck, Users } from 'lucide-react';
 import api from '../api';
 import bpsPhoto from '../assets/bps-depan.png';
 import bpsLogo from '../assets/bps-logo-new.png';
@@ -9,6 +9,7 @@ function Register() {
   const [useEmail, setUseEmail] = useState(true);
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [role, setRole] = useState('customer');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -39,8 +40,13 @@ function Register() {
       return;
     }
 
-    if (password.length < 6) {
-      setError('Password minimal 6 karakter');
+    if (password.length < 8) {
+      setError('Password minimal 8 karakter');
+      return;
+    }
+
+    if (!/^(?=.*[A-Za-z])(?=.*\d).+$/.test(password)) {
+      setError('Password harus mengandung huruf dan angka');
       return;
     }
 
@@ -55,11 +61,11 @@ function Register() {
 
     try {
       const payload = useEmail
-        ? { email: cleanEmail, password }
-        : { phone: cleanPhone, password };
+        ? { email: cleanEmail, password, role }
+        : { phone: cleanPhone, password, role };
       const response = await api.post('/auth/register', payload);
       
-      setSuccess(response.data.message || 'Registrasi berhasil! Silakan login.');
+      setSuccess(response.data.message || 'Registrasi berhasil. Akun Anda sedang menunggu persetujuan Administrator.');
       setTimeout(() => {
         navigate('/login');
       }, 2000);
@@ -878,6 +884,19 @@ function Register() {
             >
               No. Telepon
             </button>
+          </div>
+
+          <div className="register-form-group">
+            <label className="register-form-label">Daftar Sebagai</label>
+            <div className="register-input-wrapper">
+              <select className="register-form-control" value={role} onChange={(e) => setRole(e.target.value)}>
+                <option value="customer">Customer</option>
+                <option value="supplier">Supplier</option>
+              </select>
+              <div className="register-input-icon">
+                <Users size={18} />
+              </div>
+            </div>
           </div>
 
           <div className="register-form-group">

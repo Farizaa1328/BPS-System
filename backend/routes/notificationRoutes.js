@@ -41,6 +41,68 @@ router.put('/:id/read', protect, async (req, res) => {
     }
 });
 
+// Delete all notifications visible to the current user
+router.delete('/', protect, async (req, res) => {
+    try {
+        const { Op } = require('sequelize');
+        await Notification.destroy({
+            where: {
+                [Op.or]: [
+                    { userId: req.user.id },
+                    { userId: null }
+                ]
+            }
+        });
+        res.json({ message: 'Semua notifikasi berhasil dihapus' });
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+});
+
+// Mark a single notification as unread
+router.put('/:id/unread', protect, async (req, res) => {
+    try {
+        const notification = await Notification.findByPk(req.params.id);
+        if (!notification) {
+            return res.status(404).json({ message: 'Notification not found' });
+        }
+
+        if (notification.userId && notification.userId !== req.user.id) {
+            return res.status(403).json({ message: 'Tidak diizinkan mengubah notifikasi ini' });
+        }
+
+        if (notification.userId && notification.userId !== req.user.id) {
+            return res.status(403).json({ message: 'Tidak diizinkan mengubah notifikasi ini' });
+        }
+
+        notification.isRead = false;
+        await notification.save();
+
+        res.json(notification);
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+});
+
+// Delete a single notification
+router.delete('/:id', protect, async (req, res) => {
+    try {
+        const notification = await Notification.findByPk(req.params.id);
+        if (!notification) {
+            return res.status(404).json({ message: 'Notification not found' });
+        }
+
+        if (notification.userId && notification.userId !== req.user.id) {
+            return res.status(403).json({ message: 'Tidak diizinkan menghapus notifikasi ini' });
+        }
+
+        await notification.destroy();
+        res.json({ message: 'Notifikasi berhasil dihapus' });
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+});
+
 // Mark all notifications as read
 router.put('/read-all', protect, async (req, res) => {
     try {

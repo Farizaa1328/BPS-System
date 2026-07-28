@@ -6,7 +6,7 @@ import {
   Users, Truck, FileText, ShoppingCart, 
   ClipboardList, Send, Package, BarChart3, Loader2, LayoutDashboard,
   Edit, Trash2, Plus, X, Search, Sun, Moon, Printer,
-  Bell, Info, CheckCircle, XCircle, Menu, Settings, LogOut, RotateCcw, FileOutput, Factory, Shield
+  Bell, Info, CheckCircle, XCircle, Menu, Settings, LogOut, RotateCcw, FileOutput, Factory, Shield, HelpCircle, History, MessageCircle, ChevronDown, AlertTriangle
 } from 'lucide-react';
 import CetakSuratJalan from './CetakSuratJalan';
 import CetakPengiriman from './CetakPengiriman';
@@ -19,9 +19,12 @@ import CetakLaporan from './CetakLaporan';
 import Dashboard from './Dashboard';
 import SettingsView from './Settings';
 import UsersManagement from './UsersManagement';
+import HelpCenter from './HelpCenter';
+import WebsiteUpdates from './WebsiteUpdates';
 import PortalSupplier from './PortalSupplier';
 import PortalCustomer from './PortalCustomer';
 import { formatRupiah, parseCurrencyInput } from './utils/format';
+import { buildAdminWhatsappUrl } from './utils/contactAdmin';
 import bpsLogo from './assets/bps-logo-new.png';
 import { useNavigate } from 'react-router-dom';
 
@@ -51,6 +54,60 @@ const formatRelativeTime = (date) => {
   return new Date(date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
 };
 
+const normalizeNotification = (notification) => ({
+  id: notification.id || notification.createdAt || notification.time || notification.message,
+  module: notification.module || notification.title?.replace('Pembaruan Data: ', '') || 'Sistem',
+  action: notification.action || (notification.type === 'error' ? 'delete' : notification.type === 'success' ? 'create' : 'update'),
+  message: notification.message,
+  read: notification.read ?? notification.isRead ?? false,
+  time: notification.time || notification.createdAt || new Date(),
+  fromBackend: Boolean(notification.createdAt || notification.isRead !== undefined)
+});
+
+const tourSteps = [
+  {
+    target: 'sidebar',
+    title: 'Navigasi Utama',
+    description: 'Gunakan sidebar untuk membuka modul data, transaksi, laporan, bantuan, dan pengaturan sesuai role akun.'
+  },
+  {
+    target: 'topbar',
+    title: 'Aksi Cepat',
+    description: 'Area atas berisi kontak admin, notifikasi, pengaturan, mode tema, profil, dan logout.'
+  },
+  {
+    target: 'page-header',
+    title: 'Konteks Halaman',
+    description: 'Judul halaman, ringkasan data, dan tombol laporan atau tambah data tampil di sini saat modul aktif mendukungnya.'
+  },
+  {
+    target: 'content',
+    title: 'Area Kerja',
+    description: 'Di sinilah tabel, dashboard, portal, bantuan, dan form kerja utama ditampilkan.'
+  }
+];
+
+const masterDataModules = [
+  { key: 'customer', label: 'Customer', menu: 'Customer', endpoint: 'customers', icon: Users, accent: '#4f46e5' },
+  { key: 'supplier', label: 'Supplier', menu: 'Supplier', endpoint: 'suppliers', icon: Package, accent: '#0f766e' },
+  { key: 'barang', label: 'Barang', menu: 'Bahan Baku', endpoint: 'bahan-baku', icon: Package, accent: '#b45309' }
+];
+
+const priorityFieldsByMenu = {
+  Customer: ['nama_customer', 'no_telp', 'email', 'alamat'],
+  Supplier: ['nama_supplier', 'kontak_person', 'no_telp', 'alamat'],
+  Faktur: ['tanggal_terbit', 'customer', 'no_faktur', 'item', 'qty', 'total', 'sisa_tagihan'],
+  Penerbitan: ['tanggal_terbit', 'customer', 'no_faktur', 'item', 'qty', 'total'],
+  Produksi: ['kode_produksi', 'tanggal', 'qty_target', 'qty_hasil', 'status'],
+  'Bahan Baku': ['kode_bahan', 'nama_bahan', 'satuan', 'stok', 'status'],
+  Memo: ['nomor_memo', 'tanggal_memo', 'kepada', 'nama_pembawa', 'isi_memo'],
+  Operasional: ['tanggal', 'item', 'masuk', 'keluar', 'sisa'],
+  Pembelian: ['tanggal_kirim', 'item', 'no_po', 'qty_kg', 'total_harga', 'keterangan_status'],
+  Pengiriman: ['tanggal', 'no_surat_jalan', 'nama_barang', 'kepada', 'qty', 'status'],
+  'Surat Jalan': ['no_surat_jalan', 'tanggal', 'kepada', 'nama_barang_1', 'qty_1'],
+  Rekapan: ['nama_item', 'jumlah', 'bulan']
+};
+
 const currencyFieldNames = new Set([
   'harga',
   'total',
@@ -77,16 +134,27 @@ const formatRupiahInput = (value) => {
 
 function App() {
   const navigate = useNavigate();
-  const [role, setRole] = useState('user');
+  const [role, setRole] = useState('customer');
   const [userEmail, setUserEmail] = useState('');
   const [profilePhoto, setProfilePhoto] = useState(null);
   const [activeMenu, setActiveMenu] = useState('Dashboard');
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const [openMenuGroups, setOpenMenuGroups] = useState({
+    master: true,
+    transaksi: true,
+    pengiriman: false,
+    laporan: false,
+    dukungan: true,
+    pengaturan: false
+  });
   const [data, setData] = useState([]);
   const [selectedItems, setSelectedItems] = useState([]);
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [loading, setLoading] = useState(false);
   const [showModal, setShowModal] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
   const [reportMonth, setReportMonth] = useState('Semua');
   const [reportYear, setReportYear] = useState(new Date().getFullYear().toString());
@@ -99,11 +167,13 @@ function App() {
   const [sortConfig, setSortConfig] = useState({ field: '', direction: 'asc' });
   const [notifications, setNotifications] = useState(() => {
     const saved = localStorage.getItem('notifications');
-    return saved ? JSON.parse(saved) : [];
+    return saved ? JSON.parse(saved).map(normalizeNotification) : [];
   });
   const [toastNotifications, setToastNotifications] = useState([]);
   const [showNotificationDropdown, setShowNotificationDropdown] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [showTour, setShowTour] = useState(false);
+  const [activeTourStep, setActiveTourStep] = useState(0);
 
   // States for Upload Excel
   const [uploadFile, setUploadFile] = useState(null);
@@ -112,6 +182,10 @@ function App() {
   const [uploadResult, setUploadResult] = useState(null);
   const [previewData, setPreviewData] = useState(null);
   const [previewHeaders, setPreviewHeaders] = useState([]);
+  const [masterSummary, setMasterSummary] = useState({ customer: 0, supplier: 0, barang: 0 });
+  const [masterSummaryLoading, setMasterSummaryLoading] = useState(false);
+  const [showAllColumns, setShowAllColumns] = useState(false);
+  const [showAdvancedFields, setShowAdvancedFields] = useState(false);
 
   const printComponentRef = useRef();
   const pengirimanComponentRef = useRef();
@@ -132,17 +206,58 @@ function App() {
             return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
         }).join(''));
         const decoded = JSON.parse(jsonPayload);
-        setRole(decoded.role || 'user');
+        setRole(decoded.role || 'customer');
         setUserEmail(decoded.email || 'User');
         setProfilePhoto(decoded.profilePhoto || null);
         localStorage.setItem('userEmail', decoded.email || 'User');
         localStorage.setItem('profilePhoto', decoded.profilePhoto || '');
       } catch (e) {
         console.error('Invalid token format');
-        setRole('user');
+        setRole('customer');
       }
     }
   }, []);
+
+  useEffect(() => {
+    const syncViewport = () => {
+      const isMobile = window.innerWidth <= 900;
+      setIsMobileViewport(isMobile);
+      if (isMobile) setIsSidebarOpen(false);
+      if (!isMobile) setIsSidebarOpen(true);
+    };
+
+    syncViewport();
+    window.addEventListener('resize', syncViewport);
+    return () => window.removeEventListener('resize', syncViewport);
+  }, []);
+
+  const handleMenuSelect = (menu) => {
+    setActiveMenu(menu);
+    if (isMobileViewport) setIsSidebarOpen(false);
+  };
+
+  const startTour = () => {
+    setActiveTourStep(0);
+    setShowTour(true);
+    if (isMobileViewport) setIsSidebarOpen(true);
+  };
+
+  const closeTour = () => {
+    setShowTour(false);
+    if (isMobileViewport) setIsSidebarOpen(false);
+  };
+
+  const nextTourStep = () => {
+    if (activeTourStep >= tourSteps.length - 1) {
+      closeTour();
+      return;
+    }
+    setActiveTourStep(prev => prev + 1);
+  };
+
+  const previousTourStep = () => {
+    setActiveTourStep(prev => Math.max(prev - 1, 0));
+  };
 
   const handlePrint = (item) => {
     if (printComponentRef.current) {
@@ -252,6 +367,10 @@ function App() {
 
   const toggleTheme = () => {
     setTheme(prev => prev === 'light' ? 'dark' : 'light');
+  };
+
+  const toggleMenuGroup = (groupId) => {
+    setOpenMenuGroups(prev => ({ ...prev, [groupId]: !prev[groupId] }));
   };
 
   const getEndpoint = (menu) => {
@@ -465,12 +584,52 @@ function App() {
     return preview.length > 50 ? `${preview.substring(0, 50)}...` : preview;
   };
 
+  useEffect(() => {
+    if (activeMenu !== 'Master Data' || role !== 'admin') return;
+
+    const fetchMasterSummary = async () => {
+      setMasterSummaryLoading(true);
+      try {
+        const responses = await Promise.all(masterDataModules.map(module => api.get(`/${module.endpoint}`)));
+        const nextSummary = responses.reduce((summary, response, index) => {
+          const payload = Array.isArray(response.data) ? response.data : response.data?.data || [];
+          summary[masterDataModules[index].key] = payload.length;
+          return summary;
+        }, {});
+        setMasterSummary(prev => ({ ...prev, ...nextSummary }));
+      } catch {
+        addToast({ module: 'Master Data', action: 'delete', message: 'Gagal memuat ringkasan master data.' });
+      } finally {
+        setMasterSummaryLoading(false);
+      }
+    };
+
+    fetchMasterSummary();
+  }, [activeMenu, role]);
+
   // Simpan notifikasi ke localStorage setiap kali ada perubahan
   useEffect(() => {
     // Kita batasi hanya menyimpan 50 notifikasi terbaru agar localStorage tidak penuh
     localStorage.setItem('notifications', JSON.stringify(notifications.slice(0, 50)));
     setUnreadCount(notifications.filter(n => !n.read).length);
   }, [notifications]);
+
+  useEffect(() => {
+    const loadNotifications = async () => {
+      if (role !== 'admin') return;
+
+      try {
+        const response = await api.get('/notifications');
+        if (Array.isArray(response.data)) {
+          setNotifications(response.data.map(normalizeNotification));
+        }
+      } catch (error) {
+        console.warn('Gagal memuat notifikasi dari server, memakai cache lokal.');
+      }
+    };
+
+    loadNotifications();
+  }, [role]);
 
   // Efek untuk koneksi real-time dengan Socket.IO
   useEffect(() => {
@@ -488,13 +647,13 @@ function App() {
       // --- FILTER NOTIFIKASI BERDASARKAN ROLE ---
       const sRole = notification.senderRole || 'system';
       
-      // Jika notifikasi dari system (seperti cron job), hanya admin/user yang melihatnya
+      // Jika notifikasi dari system (seperti cron job), hanya admin yang melihatnya
       if (sRole === 'system') {
-        if (role !== 'admin' && role !== 'user') return;
+        if (role !== 'admin') return;
       } else {
         // Aturan: "Admin hanya admin, customer hanya customer, supplier hanya supplier"
-        const isAdminGroup = (role === 'admin' || role === 'user');
-        const isSenderAdminGroup = (sRole === 'admin' || sRole === 'user');
+        const isAdminGroup = role === 'admin';
+        const isSenderAdminGroup = sRole === 'admin';
         
         if (isAdminGroup && !isSenderAdminGroup) return;
         if (role === 'customer' && sRole !== 'customer') return;
@@ -502,14 +661,14 @@ function App() {
       }
 
       // Tambahkan notifikasi ke daftar dengan ID unik
-      const newNotification = { ...notification, id: Date.now(), read: false, time: new Date() };
+      const newNotification = normalizeNotification({ ...notification, read: false, time: notification.createdAt || new Date() });
       setNotifications(prev => [newNotification, ...prev]);
 
       // Tambahkan ke daftar toast
       setToastNotifications(prev => [newNotification, ...prev]);
 
-      // Play notification sound for Admin/Staff when new data is created
-      if ((role === 'admin' || role === 'user') && notification.action === 'create') {
+      // Play notification sound for Admin when new data is created
+      if (role === 'admin' && notification.action === 'create') {
         const isMuted = localStorage.getItem('notifMuted') === 'true';
         const volume = parseInt(localStorage.getItem('notifVolume') || '100');
         const soundType = localStorage.getItem('notifSoundType') || 'default';
@@ -550,6 +709,8 @@ function App() {
     setMonthFilter('');
     setSortConfig({ field: '', direction: 'asc' });
     setFormErrors({});
+    setShowAllColumns(false);
+    setShowAdvancedFields(false);
     fetchData();
   }, [activeMenu]);
 
@@ -641,21 +802,30 @@ function App() {
 
   const handleBulkDelete = async () => {
     if (selectedItems.length === 0) return;
-    if (window.confirm(`Apakah Anda yakin ingin menghapus ${selectedItems.length} data terpilih?`)) {
-      setLoading(true);
-      try {
-        const endpoint = getEndpoint(activeMenu);
-        await Promise.all(selectedItems.map(id => api.delete(`/${endpoint}/${id}`)));
-        addToast({ action: 'delete', message: `${selectedItems.length} data berhasil dihapus.` });
-        setSelectedItems([]);
-        fetchData();
-      } catch (error) {
-        addToast({ action: 'delete', message: 'Beberapa data mungkin gagal dihapus. Cek koneksi backend.' });
-        fetchData();
+    const totalSelected = selectedItems.length;
+    setConfirmDialog({
+      title: 'Hapus Data Terpilih',
+      message: `Anda akan menghapus ${totalSelected} data dari modul ${activeMenu}. Data akan dipindahkan ke Trash jika modul mendukungnya.`,
+      confirmLabel: 'Hapus Data',
+      tone: 'danger',
+      onConfirm: async () => {
+        setLoading(true);
+        try {
+          const endpoint = getEndpoint(activeMenu);
+          await Promise.all(selectedItems.map(id => api.delete(`/${endpoint}/${id}`)));
+          addToast({ action: 'delete', message: `${totalSelected} data berhasil dihapus.` });
+          setSelectedItems([]);
+          fetchData();
+        } catch (error) {
+          addToast({ action: 'delete', message: 'Beberapa data mungkin gagal dihapus. Cek koneksi backend.' });
+          fetchData();
+        } finally {
+          setLoading(false);
+        }
       }
-      setLoading(false);
-    }
+    });
   };
+
 
   const handlePrintSelected = () => {
     const selectedDataObjects = data.filter(item => selectedItems.includes(item.id));
@@ -720,20 +890,162 @@ function App() {
     setEditId(item.id);
     setFormData(item);
     setFormErrors({});
+    setShowAdvancedFields(false);
     setShowModal(true);
   };
 
+  const handleQuickCreate = (menu) => {
+    setActiveMenu(menu);
+    setEditId(null);
+    setFormData({});
+    setFormErrors({});
+    setShowAdvancedFields(false);
+    setShowModal(true);
+  };
+
+  const handleLogoutRequest = () => {
+    setConfirmDialog({
+      title: 'Keluar dari BPS System',
+      message: 'Sesi Anda akan diakhiri dan Anda perlu login kembali untuk membuka dashboard.',
+      confirmLabel: 'Logout',
+      tone: 'danger',
+      icon: 'logout',
+      onConfirm: async () => {
+        localStorage.removeItem('token');
+        localStorage.removeItem('userEmail');
+        localStorage.removeItem('profilePhoto');
+        navigate('/login');
+      }
+    });
+  };
+
   const handleDelete = async (id) => {
-    if (window.confirm('Apakah Anda yakin ingin menghapus data ini?')) {
+    setConfirmDialog({
+      title: `Hapus Data ${activeMenu}`,
+      message: 'Data ini akan dihapus dari tabel aktif dan dipindahkan ke Trash jika modul mendukungnya.',
+      confirmLabel: 'Hapus',
+      tone: 'danger',
+      onConfirm: async () => {
+        try {
+          const endpoint = getEndpoint(activeMenu);
+          await api.delete(`/${endpoint}/${id}`);
+          addToast({ action: 'delete', message: 'Data berhasil dihapus.' });
+          fetchData();
+        } catch (error) {
+          addToast({ action: 'delete', message: error.response?.data?.message || 'Gagal menghapus data.' });
+        }
+      }
+    });
+  };
+
+  const handleRestoreTrash = (item) => {
+    setConfirmDialog({
+      title: 'Restore Data Trash',
+      message: `Data ${item.module_name || 'terpilih'} dengan original ID ${item.original_id || '-'} akan dikembalikan ke modul asal.`,
+      confirmLabel: 'Restore',
+      tone: 'success',
+      icon: 'restore',
+      onConfirm: async () => {
+        try {
+          await api.post(`/trash/${item.id}/restore`);
+          addToast({ module: 'Trash', action: 'create', message: 'Data berhasil direstore.' });
+          fetchData();
+        } catch (error) {
+          addToast({ module: 'Trash', action: 'delete', message: error.response?.data?.message || 'Gagal restore data.' });
+        }
+      }
+    });
+  };
+
+  const handlePermanentDeleteTrash = (item) => {
+    setConfirmDialog({
+      title: 'Hapus Permanen',
+      message: `Data ${item.module_name || 'terpilih'} dengan original ID ${item.original_id || '-'} akan dihapus permanen dan tidak bisa dikembalikan.`,
+      confirmLabel: 'Hapus Permanen',
+      tone: 'danger',
+      onConfirm: async () => {
+        try {
+          await api.delete(`/trash/${item.id}`);
+          addToast({ module: 'Trash', action: 'delete', message: 'Data berhasil dihapus permanen.' });
+          fetchData();
+        } catch (error) {
+          addToast({ module: 'Trash', action: 'delete', message: error.response?.data?.message || 'Gagal hapus permanen.' });
+        }
+      }
+    });
+  };
+
+  const handleConfirmDeliveryReceived = (item) => {
+    setConfirmDialog({
+      title: 'Konfirmasi Terima Barang',
+      message: `Pastikan barang untuk ${item.no_po || item.no_surat_jalan || `pengiriman #${item.id}`} sudah Anda terima. Status pengiriman akan diubah menjadi Terkirim.`,
+      confirmLabel: 'Sudah Diterima',
+      tone: 'success',
+      icon: 'confirm',
+      onConfirm: async () => {
+        try {
+          await api.put(`/pengiriman/${item.id}`, { status: 'Terkirim' });
+          addToast({ module: 'Pengiriman', action: 'update', message: 'Pengiriman berhasil dikonfirmasi diterima.' });
+          fetchData();
+        } catch (error) {
+          addToast({ module: 'Pengiriman', action: 'delete', message: error.response?.data?.message || 'Gagal melakukan konfirmasi.' });
+        }
+      }
+    });
+  };
+
+  const handleConfirmAction = async () => {
+    if (!confirmDialog?.onConfirm) return;
+    setConfirmBusy(true);
+    try {
+      await confirmDialog.onConfirm();
+      setConfirmDialog(null);
+    } finally {
+      setConfirmBusy(false);
+    }
+  };
+
+  const updateLocalNotification = (id, updater) => {
+    setNotifications(prev => prev.map(notif => (notif.id === id ? updater(notif) : notif)));
+  };
+
+  const handleDeleteNotification = async (id) => {
+    const target = notifications.find(notif => notif.id === id);
+    if (target?.fromBackend) {
       try {
-        const endpoint = getEndpoint(activeMenu);
-        await api.delete(`/${endpoint}/${id}`);
-        addToast({ action: 'delete', message: 'Data berhasil dihapus.' });
-        fetchData();
+        await api.delete(`/notifications/${id}`);
       } catch (error) {
-        addToast({ action: 'delete', message: error.response?.data?.message || 'Gagal menghapus data.' });
+        console.warn('Gagal hapus notifikasi di server, lanjut hapus lokal.');
       }
     }
+    setNotifications(prev => prev.filter(notif => notif.id !== id));
+  };
+
+  const handleToggleNotificationRead = async (id) => {
+    const target = notifications.find(notif => notif.id === id);
+    if (!target) return;
+
+    const nextRead = !target.read;
+
+    if (target.fromBackend) {
+      try {
+        await api.put(`/notifications/${id}/${nextRead ? 'read' : 'unread'}`);
+      } catch (error) {
+        console.warn('Gagal sinkron status notifikasi ke server, lanjut lokal.');
+      }
+    }
+
+    updateLocalNotification(id, (notif) => ({ ...notif, read: nextRead }));
+  };
+
+  const handleClearNotifications = async () => {
+    try {
+      await api.delete('/notifications');
+    } catch (error) {
+      console.warn('Gagal kosongkan notifikasi di server, lanjut hapus lokal.');
+    }
+    setNotifications([]);
+    setUnreadCount(0);
   };
 
   const handleSave = async (e) => {
@@ -890,6 +1202,13 @@ function App() {
 
   const baseRoleData = getFilteredData();
   const formFields = useMemo(() => getFormFields(activeMenu), [activeMenu]);
+  const priorityFieldNames = priorityFieldsByMenu[activeMenu] || formFields.slice(0, 5).map(field => field.name);
+  const priorityFieldSet = new Set(priorityFieldNames);
+  const visibleTableFields = showAllColumns
+    ? formFields
+    : formFields.filter(field => priorityFieldSet.has(field.name));
+  const primaryFormFields = formFields.filter(field => priorityFieldSet.has(field.name) || getRequiredFields(activeMenu).includes(field.name));
+  const advancedFormFields = formFields.filter(field => !primaryFormFields.some(primaryField => primaryField.name === field.name));
   const statusField = formFields.find(field => field.name.includes('status'));
   const hasMonthField = formFields.some(field => field.name === 'bulan');
   const statusOptions = statusField
@@ -936,6 +1255,77 @@ function App() {
       direction: prev.field === fieldName && prev.direction === 'asc' ? 'desc' : 'asc'
     }));
   };
+
+  const renderFormField = (field) => (
+    <div key={field.name} className={`form-group ${field.type === 'textarea' ? 'full-width' : ''}`}>
+      <label className="form-label">
+        {field.label}
+        {getRequiredFields(activeMenu).includes(field.name) && <span style={{ color: '#ef4444' }}>*</span>}
+      </label>
+      {field.type === 'textarea' ? (
+        <textarea
+          className={`form-control ${formErrors[field.name] ? 'error' : ''}`}
+          placeholder={`Tuliskan ${field.label.toLowerCase()} di sini...`}
+          value={formData[field.name] || ''}
+          onChange={(e) => {
+            setFormData({...formData, [field.name]: e.target.value});
+            setFormErrors(prev => ({ ...prev, [field.name]: '' }));
+          }}
+        />
+      ) : field.type === 'select' ? (
+        <select
+          className={`form-control ${formErrors[field.name] ? 'error' : ''}`}
+          value={formData[field.name] || ''}
+          onChange={(e) => {
+            setFormData({...formData, [field.name]: e.target.value});
+            setFormErrors(prev => ({ ...prev, [field.name]: '' }));
+          }}
+        >
+          {(() => {
+            const options = field.options || [];
+            const currentValue = formData[field.name] || '';
+            const visibleOptions = currentValue && !options.includes(currentValue)
+              ? [currentValue, ...options]
+              : options;
+
+            return visibleOptions.map((opt, idx) => (
+              <option key={idx} value={opt}>{opt || `-- Pilih ${field.label} --`}</option>
+            ));
+          })()}
+        </select>
+      ) : isCurrencyField(field) ? (
+        <input
+          type="text"
+          inputMode="numeric"
+          className={`form-control ${formErrors[field.name] ? 'error' : ''}`}
+          placeholder="Rp 0"
+          value={formatRupiahInput(formData[field.name])}
+          onChange={(e) => {
+            setFormData({...formData, [field.name]: parseCurrencyInput(e.target.value)});
+            setFormErrors(prev => ({ ...prev, [field.name]: '' }));
+          }}
+          readOnly={field.readOnly}
+          style={field.readOnly ? { background: 'var(--bg-secondary)', cursor: 'not-allowed' } : {}}
+        />
+      ) : (
+        <input
+          type={field.type}
+          className={`form-control ${formErrors[field.name] ? 'error' : ''}`}
+          placeholder={`Masukkan ${field.label.toLowerCase()}...`}
+          value={formData[field.name] || ''}
+          onChange={(e) => {
+            setFormData({...formData, [field.name]: e.target.value});
+            setFormErrors(prev => ({ ...prev, [field.name]: '' }));
+          }}
+          readOnly={field.readOnly}
+          style={field.readOnly ? { background: 'var(--bg-secondary)', cursor: 'not-allowed' } : {}}
+        />
+      )}
+      {formErrors[field.name] && <div className="field-error">{formErrors[field.name]}</div>}
+    </div>
+  );
+
+  const currentTourStep = tourSteps[activeTourStep];
 
   return (
     <div className={`app-container ${theme}`}>
@@ -1065,7 +1455,24 @@ function App() {
         .dark body { background-image: radial-gradient(circle at top left, rgba(99, 102, 241, 0.12), transparent 520px), radial-gradient(circle at bottom right, rgba(168, 85, 247, 0.07), transparent 620px), linear-gradient(180deg, var(--bg-body) 0%, var(--bg-body) 100%); }
         
         .app-container { display: flex; min-height: 100vh; max-width: 100vw; overflow-x: hidden; background: transparent; transition: background 0.3s ease; }
+        .tour-highlight { position: relative; z-index: 65; box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.22), 0 0 0 9999px rgba(15, 23, 42, 0.46) !important; }
+        .tour-card { position: fixed; right: 28px; bottom: 28px; z-index: 80; width: min(360px, calc(100vw - 32px)); background: var(--bg-modal); border: 1px solid var(--border-card); border-radius: 18px; box-shadow: var(--shadow-lg); padding: 20px; backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); }
+        .tour-card-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+        .tour-card h3 { margin: 0; color: var(--text-strong); font-size: 1.05rem; font-weight: 800; }
+        .tour-card p { margin: 0; color: var(--text-main); line-height: 1.6; font-size: 0.9rem; }
+        .tour-step-counter { color: var(--text-muted); font-size: 0.78rem; font-weight: 800; text-transform: uppercase; white-space: nowrap; }
+        .tour-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 18px; }
+        .tour-actions-group { display: flex; gap: 8px; align-items: center; }
+        .master-summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-bottom: 18px; }
+        .master-summary-card { padding: 22px; border-radius: 18px; background: var(--bg-card); border: 1px solid var(--border-card); box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 16px; min-height: 180px; }
+        .master-summary-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; }
+        .master-summary-icon { width: 44px; height: 44px; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; color: #fff; flex-shrink: 0; }
+        .master-summary-label { margin: 0; color: var(--text-muted); font-size: 0.82rem; font-weight: 800; text-transform: uppercase; }
+        .master-summary-value { margin: 6px 0 0; color: var(--text-strong); font-size: 2rem; font-weight: 900; line-height: 1; }
+        .master-summary-note { margin: 0; color: var(--text-main); line-height: 1.55; font-size: 0.9rem; flex: 1; }
         
+        .sidebar-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.52); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: none; z-index: 35; opacity: 0; pointer-events: none; transition: opacity 0.25s ease; }
+        .sidebar-backdrop.visible { opacity: 1; pointer-events: auto; }
         .sidebar { width: 280px; background: var(--sidebar-bg); backdrop-filter: blur(28px); -webkit-backdrop-filter: blur(28px); color: var(--sidebar-text); position: fixed; height: 100vh; overflow-y: auto; transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1); z-index: 40; border-right: 1px solid var(--border-card); left: 0; }
         .sidebar.closed { transform: translateX(-100%); }
         .sidebar-logo { padding: 24px 22px; color: var(--text-strong); font-weight: 700; font-size: 1rem; letter-spacing: 0.3px; border-bottom: 1px solid rgba(255,255,255,0.18); margin-bottom: 18px; display: flex; align-items: center; gap: 14px; transition: transform 0.3s ease, background 0.3s ease; background: linear-gradient(180deg, rgba(255,255,255,0.12), rgba(255,255,255,0.04)); border-radius: 0 0 24px 0; }
@@ -1080,6 +1487,19 @@ function App() {
         .menu-item.active { background: linear-gradient(90deg, rgba(99, 102, 241, 0.14), transparent 98%); color: var(--sidebar-accent); border-left-color: var(--sidebar-accent); font-weight: 700; box-shadow: inset 4px 0 0 var(--sidebar-accent); }
         .menu-item.active svg { color: var(--sidebar-accent); }
         .menu-item span { transition: color 0.25s ease; }
+        .menu-group { margin: 4px 12px 6px; }
+        .menu-group-trigger { width: 100%; min-height: 46px; padding: 0 12px; border: none; border-radius: 16px; background: transparent; color: var(--sidebar-text); display: flex; align-items: center; gap: 12px; cursor: pointer; font: inherit; font-size: 0.9rem; font-weight: 800; transition: all 0.25s ease; text-align: left; }
+        .menu-group-trigger:hover { background: rgba(99, 102, 241, 0.08); color: var(--text-strong); }
+        .menu-group-trigger.active { background: linear-gradient(90deg, rgba(99, 102, 241, 0.13), rgba(99, 102, 241, 0.03)); color: var(--sidebar-accent); }
+        .menu-group-label { flex: 1; }
+        .menu-group-chevron { transition: transform 0.25s ease; }
+        .menu-group-chevron.open { transform: rotate(180deg); }
+        .menu-group-items { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.28s ease; }
+        .menu-group-items.open { grid-template-rows: 1fr; }
+        .menu-group-items-inner { overflow: hidden; padding: 0 0 0 10px; }
+        .menu-group-items-inner .menu-item { min-height: 42px; padding: 11px 14px 11px 18px; border-radius: 14px; border-left: 0; gap: 12px; }
+        .menu-group-items-inner .menu-item:hover { padding-left: 20px; transform: translateX(2px); }
+        .menu-group-items-inner .menu-item.active { box-shadow: none; background: rgba(99, 102, 241, 0.14); }
         
         .main-content { margin-left: 280px; padding: 36px; flex: 1; min-width: 0; width: calc(100vw - 280px); max-width: calc(100vw - 280px); overflow-x: hidden; transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1); }
         .main-content.expanded { margin-left: 0; width: 100vw; max-width: 100vw; }
@@ -1125,7 +1545,7 @@ function App() {
         .dark .btn-delete:hover { background-color: rgba(248, 113, 113, 0.25); color: #fca5a5; }
 
         .table-container { width: 100%; overflow-x: auto; overflow-y: auto; max-height: calc(100vh - 250px); }
-        .table-toolbar { padding: 18px 24px; border-bottom: 1px solid var(--border-card); display: grid; grid-template-columns: minmax(220px, 1fr) repeat(2, minmax(160px, 220px)) auto; gap: 12px; align-items: center; background: var(--bg-modal-footer); }
+        .table-toolbar { padding: 18px 24px; border-bottom: 1px solid var(--border-card); display: grid; grid-template-columns: minmax(220px, 1fr) repeat(2, minmax(160px, 220px)) auto auto; gap: 12px; align-items: center; background: var(--bg-modal-footer); }
         .table-toolbar .form-control { padding: 11px 14px; font-size: 0.875rem; }
         .table-toolbar-summary { color: var(--text-muted); font-size: 0.8rem; font-weight: 700; text-align: right; white-space: nowrap; }
         .sortable-th { width: 100%; background: transparent; border: none; color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; padding: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
@@ -1155,6 +1575,8 @@ function App() {
         .form-control:hover { border-color: var(--primary); }
         .form-control.error { border-color: #ef4444; box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.12); }
         .field-error { color: #dc2626; font-size: 0.78rem; font-weight: 600; line-height: 1.4; }
+        .form-section-title { color: var(--text-muted); font-size: 0.78rem; font-weight: 900; text-transform: uppercase; letter-spacing: 0.06em; padding: 4px 0; border-bottom: 1px solid var(--border-card); }
+        .form-advanced { display: flex; justify-content: flex-start; padding-top: 4px; }
         .dark .form-control:hover { border-color: var(--primary-hover); }
         .form-control:focus { border-color: var(--primary); box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.15), 0 1px 2px rgba(0,0,0,0.05); background-color: var(--bg-modal); }
         .dark .form-control:focus { border-color: var(--primary); box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.2), inset 0 1px 2px rgba(0,0,0,0.2); background-color: var(--bg-card); }
@@ -1205,15 +1627,35 @@ function App() {
         .notification-item.unread { background: rgba(99, 102, 241, 0.05); border-left: 3px solid var(--primary); }
         .notification-item p { margin: 0 0 4px 0; line-height: 1.4; }
         .notification-item .time { font-size: 0.75rem; color: var(--text-muted); }
+        .notification-item-row { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: start; }
+        .notification-item-actions { display: flex; gap: 4px; align-items: center; }
+        .notification-action-btn { width: 28px; height: 28px; border: none; border-radius: 9px; background: transparent; color: var(--text-muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s ease; }
+        .notification-action-btn:hover { background: rgba(99, 102, 241, 0.12); color: var(--primary); }
+        .notification-action-btn.read-active { color: #22c55e; }
+        .notification-delete-btn:hover { background: rgba(239, 68, 68, 0.12); color: #ef4444; }
         .empty-notif { padding: 24px; text-align: center; color: var(--text-muted); font-size: 0.85rem; margin: 0; }
         @media (max-width: 900px) {
+          .sidebar { width: min(82vw, 320px); box-shadow: 24px 0 60px rgba(15, 23, 42, 0.28); }
+          .main-content, .main-content.expanded { margin-left: 0; width: 100vw; max-width: 100vw; padding: 18px; }
+          .topbar { top: 12px; border-radius: 18px; padding: 14px 16px; min-height: 64px; }
+          .topbar-title { font-size: 1rem; }
+          .tour-card { right: 16px; bottom: 16px; }
+          .master-summary-grid { grid-template-columns: 1fr; }
           .table-toolbar { grid-template-columns: 1fr; }
           .table-toolbar-summary { text-align: left; }
         }
       `}</style>
 
       {/* SIDEBAR */}
-      <div className={`sidebar ${!isSidebarOpen ? 'closed' : ''}`}>
+      {isMobileViewport && (
+        <button
+          type="button"
+          className={`sidebar-backdrop ${isSidebarOpen ? 'visible' : ''}`}
+          onClick={() => setIsSidebarOpen(false)}
+          aria-label="Tutup menu"
+        />
+      )}
+      <div className={`sidebar ${!isSidebarOpen ? 'closed' : ''} ${showTour && currentTourStep?.target === 'sidebar' ? 'tour-highlight' : ''}`}>
         <div className="sidebar-logo">
           <div className="sidebar-logo-icon">
             <BPSLogoSmall />
@@ -1231,72 +1673,111 @@ function App() {
           </div>
         </div>
 
-        <div className="menu-section">OVERVIEW</div>
-        <MenuItem icon={<LayoutDashboard size={18}/>} label="Dashboard" active={activeMenu === 'Dashboard'} onClick={() => setActiveMenu('Dashboard')} />
-        
-        {(role === 'admin' || role === 'user') && (
-          <>
-            <div className="menu-section">Manajemen Data</div>
-            <MenuItem icon={<Users size={18}/>} label="Customer" active={activeMenu === 'Customer'} onClick={() => setActiveMenu('Customer')} />
-            <MenuItem icon={<Package size={18}/>} label="Supplier" active={activeMenu === 'Supplier'} onClick={() => setActiveMenu('Supplier')} />
-          </>
+        <div className="menu-section">Menu Utama</div>
+        <MenuItem icon={<LayoutDashboard size={18}/>} label="Dashboard" active={activeMenu === 'Dashboard'} onClick={() => handleMenuSelect('Dashboard')} />
+
+        {role === 'customer' && (
+          <MenuItem icon={<ShoppingCart size={18}/>} label="Portal Pelanggan" active={activeMenu === 'Portal Pelanggan'} onClick={() => handleMenuSelect('Portal Pelanggan')} />
         )}
-        
-        <div className="menu-section">Manajemen</div>
-        {(role === 'supplier') && (
-            <MenuItem icon={<Package size={18}/>} label="Portal Mitra" active={activeMenu === 'Portal Mitra'} onClick={() => setActiveMenu('Portal Mitra')} />
+        {role === 'supplier' && (
+          <MenuItem icon={<Package size={18}/>} label="Portal Mitra" active={activeMenu === 'Portal Mitra'} onClick={() => handleMenuSelect('Portal Mitra')} />
         )}
-        {(role === 'customer') && (
-            <MenuItem icon={<ShoppingCart size={18}/>} label="Portal Pelanggan" active={activeMenu === 'Portal Pelanggan'} onClick={() => setActiveMenu('Portal Pelanggan')} />
+
+        {role === 'admin' && (
+          <MenuGroup
+            id="master"
+            icon={<Users size={18} />}
+            label="Master Data"
+            open={openMenuGroups.master}
+            active={['Master Data', 'Customer', 'Supplier', 'Bahan Baku'].includes(activeMenu)}
+            onToggle={toggleMenuGroup}
+          >
+            <MenuItem icon={<LayoutDashboard size={17}/>} label="Ringkasan" active={activeMenu === 'Master Data'} onClick={() => handleMenuSelect('Master Data')} />
+            <MenuItem icon={<Users size={17}/>} label="Customer" active={activeMenu === 'Customer'} onClick={() => handleMenuSelect('Customer')} />
+            <MenuItem icon={<Package size={17}/>} label="Supplier" active={activeMenu === 'Supplier'} onClick={() => handleMenuSelect('Supplier')} />
+            <MenuItem icon={<Package size={17}/>} label="Barang" active={activeMenu === 'Bahan Baku'} onClick={() => handleMenuSelect('Bahan Baku')} />
+          </MenuGroup>
         )}
-        {(role === 'admin' || role === 'customer' || role === 'user') && (
-            <MenuItem icon={<FileText size={18}/>} label="Faktur" active={activeMenu === 'Faktur'} onClick={() => setActiveMenu('Faktur')} />
+
+        {(role === 'admin' || role === 'customer' || role === 'supplier') && (
+          <MenuGroup
+            id="transaksi"
+            icon={<ShoppingCart size={18} />}
+            label="Transaksi"
+            open={openMenuGroups.transaksi}
+            active={['Faktur', 'Pembelian', 'Produksi', 'Penerbitan'].includes(activeMenu)}
+            onToggle={toggleMenuGroup}
+          >
+            {(role === 'admin' || role === 'customer') && <MenuItem icon={<FileText size={17}/>} label="Faktur" active={activeMenu === 'Faktur'} onClick={() => handleMenuSelect('Faktur')} />}
+            {(role === 'admin' || role === 'supplier') && <MenuItem icon={<ShoppingCart size={17}/>} label="Pembelian" active={activeMenu === 'Pembelian'} onClick={() => handleMenuSelect('Pembelian')} />}
+            {role === 'admin' && <MenuItem icon={<Factory size={17}/>} label="Produksi" active={activeMenu === 'Produksi'} onClick={() => handleMenuSelect('Produksi')} />}
+            {role === 'admin' && <MenuItem icon={<Send size={17}/>} label="Penerbitan" active={activeMenu === 'Penerbitan'} onClick={() => handleMenuSelect('Penerbitan')} />}
+          </MenuGroup>
         )}
-        {(role === 'admin' || role === 'user') && (
-            <MenuItem icon={<Factory size={18}/>} label="Produksi" active={activeMenu === 'Produksi'} onClick={() => setActiveMenu('Produksi')} />
+
+        {(role === 'admin' || role === 'customer') && (
+          <MenuGroup
+            id="pengiriman"
+            icon={<Truck size={18} />}
+            label="Pengiriman"
+            open={openMenuGroups.pengiriman}
+            active={['Pengiriman', 'Surat Jalan', 'Memo'].includes(activeMenu)}
+            onToggle={toggleMenuGroup}
+          >
+            <MenuItem icon={<Truck size={17}/>} label="Pengiriman" active={activeMenu === 'Pengiriman'} onClick={() => handleMenuSelect('Pengiriman')} />
+            <MenuItem icon={<Send size={17}/>} label="Surat Jalan" active={activeMenu === 'Surat Jalan'} onClick={() => handleMenuSelect('Surat Jalan')} />
+            {role === 'admin' && <MenuItem icon={<FileText size={17}/>} label="Memo" active={activeMenu === 'Memo'} onClick={() => handleMenuSelect('Memo')} />}
+          </MenuGroup>
         )}
-        {(role === 'admin' || role === 'user') && (
-            <MenuItem icon={<Package size={18}/>} label="Bahan Baku" active={activeMenu === 'Bahan Baku'} onClick={() => setActiveMenu('Bahan Baku')} />
+
+        {role === 'admin' && (
+          <MenuGroup
+            id="laporan"
+            icon={<BarChart3 size={18} />}
+            label="Laporan"
+            open={openMenuGroups.laporan}
+            active={['Rekapan', 'Operasional'].includes(activeMenu)}
+            onToggle={toggleMenuGroup}
+          >
+            <MenuItem icon={<BarChart3 size={17}/>} label="Rekapan" active={activeMenu === 'Rekapan'} onClick={() => handleMenuSelect('Rekapan')} />
+            <MenuItem icon={<ClipboardList size={17}/>} label="Analisis Keuangan" active={activeMenu === 'Operasional'} onClick={() => handleMenuSelect('Operasional')} />
+          </MenuGroup>
         )}
-        {(role === 'admin' || role === 'user') && (
-            <MenuItem icon={<ClipboardList size={18}/>} label="Detail Produksi" active={activeMenu === 'Detail Produksi'} onClick={() => setActiveMenu('Detail Produksi')} />
+
+        {role === 'admin' && (
+          <MenuItem icon={<Shield size={18}/>} label="Persetujuan Akun" active={activeMenu === 'Pengguna'} onClick={() => handleMenuSelect('Pengguna')} />
         )}
-        {(role === 'admin' || role === 'user') && (
-            <MenuItem icon={<Send size={18}/>} label="Penerbitan" active={activeMenu === 'Penerbitan'} onClick={() => setActiveMenu('Penerbitan')} />
-        )}
-        {(role === 'admin' || role === 'supplier' || role === 'user') && (
-            <MenuItem icon={<ShoppingCart size={18}/>} label="Pembelian" active={activeMenu === 'Pembelian'} onClick={() => setActiveMenu('Pembelian')} />
-        )}
-        {(role === 'admin' || role === 'user') && (
-            <MenuItem icon={<ClipboardList size={18}/>} label="Operasional" active={activeMenu === 'Operasional'} onClick={() => setActiveMenu('Operasional')} />
-        )}
-        {(role === 'admin' || role === 'customer' || role === 'user') && (
-            <MenuItem icon={<Truck size={18}/>} label="Pengiriman" active={activeMenu === 'Pengiriman'} onClick={() => setActiveMenu('Pengiriman')} />
-        )}
-        
-        {(role === 'admin' || role === 'user' || role === 'customer') && (
-            <div className="menu-section">Administrasi</div>
-        )}
-        {(role === 'admin' || role === 'user') && (
-            <MenuItem icon={<FileText size={18}/>} label="Memo" active={activeMenu === 'Memo'} onClick={() => setActiveMenu('Memo')} />
-        )}
-        {(role === 'admin' || role === 'customer' || role === 'user') && (
-            <MenuItem icon={<Send size={18}/>} label="Surat Jalan" active={activeMenu === 'Surat Jalan'} onClick={() => setActiveMenu('Surat Jalan')} />
-        )}
-        {(role === 'admin') && (
-          <>
-            <MenuItem icon={<BarChart3 size={18}/>} label="Rekapan" active={activeMenu === 'Rekapan'} onClick={() => setActiveMenu('Rekapan')} />
-            <MenuItem icon={<Info size={18}/>} label="Upload Excel" active={activeMenu === 'Upload Excel'} onClick={() => setActiveMenu('Upload Excel')} />
-            <MenuItem icon={<Trash2 size={18}/>} label="Trash" active={activeMenu === 'Trash'} onClick={() => setActiveMenu('Trash')} />
-            <MenuItem icon={<Shield size={18}/>} label="Pengguna" active={activeMenu === 'Pengguna'} onClick={() => setActiveMenu('Pengguna')} />
-          </>
-        )}
+
+        <MenuGroup
+          id="dukungan"
+          icon={<HelpCircle size={18} />}
+          label="Dukungan"
+          open={openMenuGroups.dukungan}
+          active={['Bantuan', 'Update Website'].includes(activeMenu)}
+          onToggle={toggleMenuGroup}
+        >
+          <MenuItem icon={<HelpCircle size={17}/>} label="Bantuan" active={activeMenu === 'Bantuan'} onClick={() => handleMenuSelect('Bantuan')} />
+          <MenuItem icon={<History size={17}/>} label="Update Website" active={activeMenu === 'Update Website'} onClick={() => handleMenuSelect('Update Website')} />
+        </MenuGroup>
+
+        <MenuGroup
+          id="pengaturan"
+          icon={<Settings size={18} />}
+          label="Pengaturan"
+          open={openMenuGroups.pengaturan}
+          active={['Pengaturan', 'Upload Excel', 'Trash'].includes(activeMenu)}
+          onToggle={toggleMenuGroup}
+        >
+          <MenuItem icon={<Settings size={17}/>} label="Profil & Sistem" active={activeMenu === 'Pengaturan'} onClick={() => handleMenuSelect('Pengaturan')} />
+          {role === 'admin' && <MenuItem icon={<Info size={17}/>} label="Import Excel" active={activeMenu === 'Upload Excel'} onClick={() => handleMenuSelect('Upload Excel')} />}
+          {role === 'admin' && <MenuItem icon={<Trash2 size={17}/>} label="Trash" active={activeMenu === 'Trash'} onClick={() => handleMenuSelect('Trash')} />}
+        </MenuGroup>
 
       </div>
 
       {/* CONTENT */}
-      <div className={`main-content ${!isSidebarOpen ? 'expanded' : ''}`}>
-        <div className="topbar">
+      <div className={`main-content ${!isSidebarOpen ? 'expanded' : ''} ${showTour && currentTourStep?.target === 'content' ? 'tour-highlight' : ''}`}>
+        <div className={`topbar ${showTour && currentTourStep?.target === 'topbar' ? 'tour-highlight' : ''}`}>
           <div className="topbar-left">
             <button className="btn-menu" onClick={() => setIsSidebarOpen(!isSidebarOpen)} title="Toggle Menu">
               <Menu size={24} />
@@ -1304,6 +1785,12 @@ function App() {
             <div className="topbar-title">PT. Bintang Plastik <span style={{ color: 'var(--primary)', marginLeft: '4px' }}>Sempurna</span></div>
           </div>
           <div className="topbar-actions">
+            <button className="topbar-icon-btn" onClick={startTour} title="Mulai Panduan">
+              <HelpCircle size={18} />
+            </button>
+            <a className="topbar-icon-btn" href={buildAdminWhatsappUrl({ email: userEmail, role })} target="_blank" rel="noopener noreferrer" title="Hubungi Admin">
+              <MessageCircle size={18} />
+            </a>
             <div style={{ position: 'relative' }}>
               <button className="topbar-icon-btn" onClick={() => setShowNotificationDropdown(!showNotificationDropdown)} title="Notifikasi">
                  <Bell size={18} />
@@ -1314,26 +1801,50 @@ function App() {
                 <div className="notification-dropdown">
                   <div className="notification-dropdown-header">
                     <h4>Notifikasi</h4>
-                    {unreadCount > 0 && (
-                      <button onClick={() => {
-                          setNotifications(prev => prev.map(n => ({...n, read: true})));
-                          setUnreadCount(0);
-                      }}>Tandai dibaca</button>
-                    )}
+                    <div style={{ display: 'flex', gap: 10 }}>
+                      {unreadCount > 0 && (
+                        <button onClick={async () => {
+                            try {
+                              await api.put('/notifications/read-all');
+                            } catch (error) {
+                              console.warn('Gagal tandai semua notifikasi di server, lanjut lokal.');
+                            }
+                            setNotifications(prev => prev.map(n => ({...n, read: true})));
+                            setUnreadCount(0);
+                        }}>Tandai dibaca</button>
+                      )}
+                      {notifications.length > 0 && <button onClick={handleClearNotifications}>Kosongkan</button>}
+                    </div>
                   </div>
                   <div className="notification-dropdown-body">
                     {notifications.length > 0 ? notifications.map(notif => (
                       <div key={notif.id} className={`notification-item ${!notif.read ? 'unread' : ''}`}>
-                         <p><strong>{notif.module}</strong>: {notif.message}</p>
-                         <span className="time">{new Date(notif.time).toLocaleTimeString()}</span>
-                         <span className="time">{formatRelativeTime(notif.time)}</span>
+                         <div className="notification-item-row">
+                           <div>
+                             <p><strong>{notif.module}</strong>: {notif.message}</p>
+                             <span className="time">{new Date(notif.time).toLocaleTimeString()}</span>
+                             <span className="time" style={{ marginLeft: 8 }}>{formatRelativeTime(notif.time)}</span>
+                           </div>
+                           <div className="notification-item-actions">
+                             <button
+                               className={`notification-action-btn ${notif.read ? 'read-active' : ''}`}
+                               onClick={() => handleToggleNotificationRead(notif.id)}
+                               title={notif.read ? 'Tandai belum dibaca' : 'Tandai sudah dibaca'}
+                             >
+                               <CheckCircle size={14} />
+                             </button>
+                             <button className="notification-action-btn notification-delete-btn" onClick={() => handleDeleteNotification(notif.id)} title="Hapus notifikasi">
+                               <X size={14} />
+                             </button>
+                           </div>
+                         </div>
                       </div>
                     )) : <p className="empty-notif">Belum ada notifikasi baru</p>}
                   </div>
                 </div>
               )}
             </div>
-            <button className="topbar-icon-btn" onClick={() => setActiveMenu('Pengaturan')} title="Pengaturan">
+            <button className="topbar-icon-btn" onClick={() => handleMenuSelect('Pengaturan')} title="Pengaturan">
                <Settings size={18} />
             </button>
             <div style={{ width: '1px', height: '24px', background: 'var(--border-card)', margin: '0 4px' }}></div>
@@ -1355,23 +1866,23 @@ function App() {
                 </span>
               )}
             </div>
-            <button className="topbar-icon-btn" style={{ marginLeft: '4px', background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', borderColor: 'transparent' }} onClick={() => { localStorage.removeItem('token'); localStorage.removeItem('userEmail'); navigate('/login'); }} title="Keluar">
+            <button className="topbar-icon-btn" style={{ marginLeft: '4px', background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', borderColor: 'transparent' }} onClick={handleLogoutRequest} title="Keluar">
                <LogOut size={18} />
             </button>
           </div>
         </div>
 
-        <div className="page-header">
+        <div className={`page-header ${showTour && currentTourStep?.target === 'page-header' ? 'tour-highlight' : ''}`}>
           <div>
             <h2 className="page-title">{activeMenu}</h2>
-            {activeMenu !== 'Dashboard' && activeMenu !== 'Pengaturan' && activeMenu !== 'Pengguna' && (
+            {activeMenu !== 'Dashboard' && activeMenu !== 'Pengaturan' && activeMenu !== 'Pengguna' && activeMenu !== 'Master Data' && (
               <p className="page-subtitle">
                 <span className="badge">Table: tb_{getEndpoint(activeMenu).replace('-', '_')}</span>
                 Total {displayData.length} records found
               </p>
             )}
           </div>
-          {activeMenu !== 'Dashboard' && activeMenu !== 'Pengaturan' && activeMenu !== 'Pengguna' && (role === 'admin' || role === 'user') && (
+          {activeMenu !== 'Dashboard' && activeMenu !== 'Pengaturan' && activeMenu !== 'Pengguna' && activeMenu !== 'Master Data' && role === 'admin' && (
             <div className="page-actions" style={{ display: 'flex', gap: '12px' }}>
               <button 
                 className="btn btn-secondary"
@@ -1426,6 +1937,7 @@ function App() {
                       setEditId(null);
                       setFormData({});
                       setFormErrors({});
+                      setShowAdvancedFields(false);
                       setShowModal(true);
                     }} 
                   >
@@ -1438,7 +1950,31 @@ function App() {
         </div>
 
         {activeMenu === 'Dashboard' ? ( 
-          <Dashboard role={role} userEmail={userEmail} />
+          <>
+            <Dashboard role={role} userEmail={userEmail} onQuickCreate={handleQuickCreate} />
+            <WebsiteUpdates showPopup popupOnly role={role} />
+          </>
+        ) : activeMenu === 'Master Data' ? (
+          <div className="master-summary-grid">
+            {masterDataModules.map(module => {
+              const Icon = module.icon;
+              return (
+                <article className="master-summary-card" key={module.key}>
+                  <div className="master-summary-head">
+                    <div>
+                      <p className="master-summary-label">{module.label}</p>
+                      <p className="master-summary-value">{masterSummaryLoading ? '...' : masterSummary[module.key]}</p>
+                    </div>
+                    <span className="master-summary-icon" style={{ background: module.accent }}>
+                      <Icon size={22} />
+                    </span>
+                  </div>
+                  <p className="master-summary-note">Kelola data {module.label.toLowerCase()} melalui modul utama tanpa mengubah endpoint atau struktur tabel yang sudah berjalan.</p>
+                  <button className="btn btn-primary" onClick={() => handleMenuSelect(module.menu)}>Buka {module.label}</button>
+                </article>
+              );
+            })}
+          </div>
         ) : activeMenu === 'Portal Mitra' ? (
           <PortalSupplier userEmail={userEmail} />
         ) : activeMenu === 'Portal Pelanggan' ? (
@@ -1447,6 +1983,10 @@ function App() {
           <SettingsView theme={theme} toggleTheme={toggleTheme} />
         ) : activeMenu === 'Pengguna' ? (
           <UsersManagement />
+        ) : activeMenu === 'Bantuan' ? (
+          <HelpCenter userEmail={userEmail} role={role} />
+        ) : activeMenu === 'Update Website' ? (
+          <WebsiteUpdates showPopup={false} role={role} />
         ) : activeMenu === 'Upload Excel' ? (
           <div className="card" style={{ padding: '40px', maxWidth: '800px', margin: '0 auto' }}>
             <div style={{ textAlign: 'center', marginBottom: '32px' }}>
@@ -1609,20 +2149,10 @@ function App() {
                         </td>
                         <td style={{ textAlign: 'right' }}>
                           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-                            <button onClick={async () => {
-                                if(window.confirm('Restore data ini?')) {
-                                    try { await api.post(`/trash/${item.id}/restore`); addToast({ module: 'Trash', action: 'create', message: 'Data berhasil direstore.' }); fetchData(); } 
-                                    catch(e) { addToast({ module: 'Trash', action: 'delete', message: e.response?.data?.message || 'Gagal restore data.' }); }
-                                }
-                            }} className="btn btn-icon btn-edit" title="Restore" style={{ backgroundColor: 'rgba(34, 197, 94, 0.1)', color: '#22c55e' }}>
+                            <button onClick={() => handleRestoreTrash(item)} className="btn btn-icon btn-edit" title="Restore" style={{ backgroundColor: 'rgba(34, 197, 94, 0.1)', color: '#22c55e' }}>
                               <RotateCcw size={16} />
                             </button>
-                            <button onClick={async () => {
-                                if(window.confirm('Hapus permanen? Data tidak bisa dikembalikan.')) {
-                                    try { await api.delete(`/trash/${item.id}`); addToast({ module: 'Trash', action: 'delete', message: 'Data berhasil dihapus permanen.' }); fetchData(); } 
-                                    catch(e) { addToast({ module: 'Trash', action: 'delete', message: e.response?.data?.message || 'Gagal hapus permanen.' }); }
-                                }
-                            }} className="btn btn-icon btn-delete" title="Hapus Permanen">
+                            <button onClick={() => handlePermanentDeleteTrash(item)} className="btn btn-icon btn-delete" title="Hapus Permanen">
                               <Trash2 size={16} />
                             </button>
                           </div>
@@ -1677,6 +2207,9 @@ function App() {
                       ))}
                     </select>
                   ) : <div />}
+                  <button type="button" className="btn btn-secondary" onClick={() => setShowAllColumns(prev => !prev)}>
+                    {showAllColumns ? 'Kolom Penting' : 'Semua Kolom'}
+                  </button>
                   <div className="table-toolbar-summary">
                     {displayData.length} dari {baseRoleData.length} data
                   </div>
@@ -1696,7 +2229,7 @@ function App() {
                         </th>
                       )}
                       <th>NO</th>
-                      {formFields.map((field, i) => (
+                      {visibleTableFields.map((field, i) => (
                         <th key={i}>
                           <button type="button" className="sortable-th" onClick={() => handleSort(field.name)}>
                             {field.label}
@@ -1704,7 +2237,7 @@ function App() {
                           </button>
                         </th>
                       ))}
-                      {(role === 'admin' || role === 'user' || (role === 'customer' && (activeMenu === 'Surat Jalan' || activeMenu === 'Pengiriman' || activeMenu === 'Operasional' || activeMenu === 'Faktur' || activeMenu === 'Penerbitan' || activeMenu === 'Pembelian' || activeMenu === 'Memo' || activeMenu === 'Rekapan'))) && <th style={{ textAlign: 'right' }}>AKSI</th>}
+                      {(role === 'admin' || (role === 'customer' && (activeMenu === 'Surat Jalan' || activeMenu === 'Pengiriman' || activeMenu === 'Faktur'))) && <th style={{ textAlign: 'right' }}>AKSI</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -1721,7 +2254,7 @@ function App() {
                           </td>
                         )}
                         <td style={{ color: 'var(--text-muted)' }}>{index + 1}</td>
-                        {formFields.map((field, i) => (
+                        {visibleTableFields.map((field, i) => (
                           <td key={i}>
                             {item[field.name] !== null && item[field.name] !== undefined && item[field.name] !== "" ? (
                               <span className={field.name.includes('status') || field.name.includes('sisa') ? "badge" : ""}>
@@ -1730,7 +2263,7 @@ function App() {
                             ) : <span style={{ color: 'var(--border-input)' }}>-</span>}
                           </td>
                         ))}
-                        {(role === 'admin' || role === 'user' || (role === 'customer' && (activeMenu === 'Surat Jalan' || activeMenu === 'Pengiriman'))) && (
+                        {(role === 'admin' || (role === 'customer' && (activeMenu === 'Surat Jalan' || activeMenu === 'Pengiriman'))) && (
                           <td style={{ textAlign: 'right' }}>
                             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
                               {activeMenu === 'Surat Jalan' && (
@@ -1745,17 +2278,7 @@ function App() {
                               )}
                               {role === 'customer' && activeMenu === 'Pengiriman' && (item.status === 'Dalam Perjalanan' || item.status === 'Sedang Terkirim') && (
                                 <button 
-                                  onClick={async () => {
-                                    if(window.confirm('Apakah Anda yakin sudah menerima barang ini?')) {
-                                      try {
-                                        await api.put(`/pengiriman/${item.id}`, { status: 'Terkirim' });
-                                        addToast({ module: 'Pengiriman', action: 'update', message: 'Pengiriman berhasil dikonfirmasi diterima.' });
-                                        fetchData();
-                                      } catch (err) {
-                                        addToast({ module: 'Pengiriman', action: 'delete', message: 'Gagal melakukan konfirmasi.' });
-                                      }
-                                    }
-                                  }} 
+                                  onClick={() => handleConfirmDeliveryReceived(item)} 
                                   className="btn btn-icon" 
                                   title="Konfirmasi Terima Barang" 
                                   style={{ backgroundColor: 'rgba(16, 185, 129, 0.1)', color: '#10b981' }}
@@ -1763,27 +2286,27 @@ function App() {
                                   <CheckCircle size={16} />
                                 </button>
                               )}
-                              {(role === 'admin' || role === 'user') && activeMenu === 'Operasional' && (
+                              {role === 'admin' && activeMenu === 'Operasional' && (
                                 <button onClick={() => handlePrintOperasional(item)} className="btn btn-icon btn-print" title="Cetak PDF" style={{ backgroundColor: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6' }}>
                                   <Printer size={16} />
                                 </button>
                               )}
-                              {(role === 'admin' || role === 'user' || role === 'customer') && activeMenu === 'Faktur' && (
+                              {(role === 'admin' || role === 'customer') && activeMenu === 'Faktur' && (
                                 <button onClick={() => handlePrintFaktur(item)} className="btn btn-icon btn-print" title="Cetak PDF" style={{ backgroundColor: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6' }}>
                                   <Printer size={16} />
                                 </button>
                               )}
-                              {(role === 'admin' || role === 'user' || role === 'customer') && activeMenu === 'Penerbitan' && (
+                              {(role === 'admin' || role === 'customer') && activeMenu === 'Penerbitan' && (
                                 <button onClick={() => handlePrintFaktur(item)} className="btn btn-icon btn-print" title="Cetak PDF" style={{ backgroundColor: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6' }}>
                                   <Printer size={16} />
                                 </button>
                               )}
-                              {(role === 'admin' || role === 'user' || role === 'supplier') && activeMenu === 'Pembelian' && (
+                              {(role === 'admin' || role === 'supplier') && activeMenu === 'Pembelian' && (
                                 <button onClick={() => handlePrintPembelian(item)} className="btn btn-icon btn-print" title="Cetak PDF" style={{ backgroundColor: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6' }}>
                                   <Printer size={16} />
                                 </button>
                               )}
-                              {(role === 'admin' || role === 'user') && activeMenu === 'Memo' && (
+                              {role === 'admin' && activeMenu === 'Memo' && (
                                 <button onClick={() => handlePrintMemo(item)} className="btn btn-icon btn-print" title="Cetak PDF" style={{ backgroundColor: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6' }}>
                                   <Printer size={16} />
                                 </button>
@@ -1809,7 +2332,7 @@ function App() {
                       </tr>
                     )) : (
                       <tr>
-                        <td colSpan={formFields.length + 2}>
+                        <td colSpan={visibleTableFields.length + 2}>
                           <div className="empty-state">
                              <Search size={48} className="empty-state-icon" />
                              <h3 style={{ margin: '0 0 8px 0', color: 'var(--text-strong)' }}>{baseRoleData.length > 0 ? 'Data tidak ditemukan' : 'Belum ada data'}</h3>
@@ -1853,74 +2376,21 @@ function App() {
                     {formErrors._server}
                   </div>
                 )}
-                {formFields.map((field) => (
-                  <div key={field.name} className={`form-group ${field.type === 'textarea' ? 'full-width' : ''}`}>
-                    <label className="form-label">
-                      {field.label}
-                      {getRequiredFields(activeMenu).includes(field.name) && <span style={{ color: '#ef4444' }}>*</span>}
-                    </label>
-                    {field.type === 'textarea' ? (
-                      <textarea 
-                        className={`form-control ${formErrors[field.name] ? 'error' : ''}`}
-                        placeholder={`Tuliskan ${field.label.toLowerCase()} di sini...`}
-                        value={formData[field.name] || ''}
-                        onChange={(e) => {
-                          setFormData({...formData, [field.name]: e.target.value});
-                          setFormErrors(prev => ({ ...prev, [field.name]: '' }));
-                        }} 
-                      />
-                    ) : field.type === 'select' ? (
-                      <select
-                        className={`form-control ${formErrors[field.name] ? 'error' : ''}`}
-                        value={formData[field.name] || ''}
-                        onChange={(e) => {
-                          setFormData({...formData, [field.name]: e.target.value});
-                          setFormErrors(prev => ({ ...prev, [field.name]: '' }));
-                        }} 
-                      >
-                        {(() => {
-                          const options = field.options || [];
-                          const currentValue = formData[field.name] || '';
-                          const visibleOptions = currentValue && !options.includes(currentValue)
-                            ? [currentValue, ...options]
-                            : options;
-
-                          return visibleOptions.map((opt, idx) => (
-                            <option key={idx} value={opt}>{opt || `-- Pilih ${field.label} --`}</option>
-                          ));
-                        })()}
-                      </select>
-                    ) : isCurrencyField(field) ? (
-                      <input 
-                        type="text" 
-                        inputMode="numeric"
-                        className={`form-control ${formErrors[field.name] ? 'error' : ''}`}
-                        placeholder="Rp 0"
-                        value={formatRupiahInput(formData[field.name])}
-                        onChange={(e) => {
-                          setFormData({...formData, [field.name]: parseCurrencyInput(e.target.value)});
-                          setFormErrors(prev => ({ ...prev, [field.name]: '' }));
-                        }} 
-                        readOnly={field.readOnly}
-                        style={field.readOnly ? { background: 'var(--bg-secondary)', cursor: 'not-allowed' } : {}}
-                      />
-                    ) : (
-                      <input 
-                        type={field.type} 
-                        className={`form-control ${formErrors[field.name] ? 'error' : ''}`}
-                        placeholder={`Masukkan ${field.label.toLowerCase()}...`}
-                        value={formData[field.name] || ''}
-                        onChange={(e) => {
-                          setFormData({...formData, [field.name]: e.target.value});
-                          setFormErrors(prev => ({ ...prev, [field.name]: '' }));
-                        }} 
-                        readOnly={field.readOnly}
-                        style={field.readOnly ? { background: 'var(--bg-secondary)', cursor: 'not-allowed' } : {}}
-                      />
-                    )}
-                    {formErrors[field.name] && <div className="field-error">{formErrors[field.name]}</div>}
+                <div className="form-section-title full-width">Data Utama</div>
+                {primaryFormFields.map(renderFormField)}
+                {advancedFormFields.length > 0 && (
+                  <div className="form-advanced full-width">
+                    <button type="button" className="btn btn-secondary" onClick={() => setShowAdvancedFields(prev => !prev)}>
+                      {showAdvancedFields ? 'Sembunyikan Detail Tambahan' : `Tampilkan Detail Tambahan (${advancedFormFields.length})`}
+                    </button>
                   </div>
-                ))}
+                )}
+                {showAdvancedFields && advancedFormFields.length > 0 && (
+                  <>
+                    <div className="form-section-title full-width">Detail Tambahan</div>
+                    {advancedFormFields.map(renderFormField)}
+                  </>
+                )}
               </div>
               <div className="modal-footer">
                 <button type="button" onClick={() => setShowModal(false)} className="btn btn-secondary" style={{ padding: '12px 24px', fontWeight: 700 }}>Batal</button>
@@ -1929,6 +2399,36 @@ function App() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {confirmDialog && (
+        <div className="modal-overlay">
+          <div className="modal-content" style={{ maxWidth: '460px' }}>
+            <div className="modal-header" style={{ padding: '28px 32px 20px' }}>
+              <h3>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '48px', height: '48px', background: confirmDialog.tone === 'danger' ? 'rgba(239, 68, 68, 0.12)' : 'rgba(34, 197, 94, 0.12)', borderRadius: '14px', color: confirmDialog.tone === 'danger' ? '#ef4444' : '#22c55e' }}>
+                  {confirmDialog.icon === 'logout' ? <LogOut size={24} /> : confirmDialog.icon === 'restore' ? <RotateCcw size={24} /> : confirmDialog.icon === 'confirm' ? <CheckCircle size={24} /> : <AlertTriangle size={24} />}
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Konfirmasi Aksi</span>
+                  <span style={{ fontSize: '1.2rem' }}>{confirmDialog.title}</span>
+                </div>
+              </h3>
+              <button className="modal-close" onClick={() => !confirmBusy && setConfirmDialog(null)} title="Tutup" disabled={confirmBusy}>
+                <X size={20} strokeWidth={2.5} />
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: 'block', padding: '24px 32px' }}>
+              <p style={{ margin: 0, color: 'var(--text-main)', lineHeight: 1.7 }}>{confirmDialog.message}</p>
+            </div>
+            <div className="modal-footer" style={{ padding: '20px 32px' }}>
+              <button type="button" className="btn btn-secondary" onClick={() => setConfirmDialog(null)} disabled={confirmBusy}>Batal</button>
+              <button type="button" className="btn" onClick={handleConfirmAction} disabled={confirmBusy} style={{ background: confirmDialog.tone === 'danger' ? '#ef4444' : '#22c55e', color: '#fff', boxShadow: confirmDialog.tone === 'danger' ? '0 14px 30px rgba(239,68,68,0.24)' : '0 14px 30px rgba(34,197,94,0.22)' }}>
+                {confirmBusy ? <><Loader2 size={18} className="loading-spin" /> Memproses...</> : <>{confirmDialog.icon === 'logout' ? <LogOut size={18} /> : confirmDialog.icon === 'restore' ? <RotateCcw size={18} /> : confirmDialog.icon === 'confirm' ? <CheckCircle size={18} /> : <Trash2 size={18} />} {confirmDialog.confirmLabel || 'Lanjutkan'}</>}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1995,6 +2495,25 @@ function App() {
         </div>
       )}
 
+      {showTour && currentTourStep && (
+        <div className="tour-card" role="dialog" aria-label="Panduan BPS System">
+          <div className="tour-card-header">
+            <h3>{currentTourStep.title}</h3>
+            <span className="tour-step-counter">{activeTourStep + 1}/{tourSteps.length}</span>
+          </div>
+          <p>{currentTourStep.description}</p>
+          <div className="tour-actions">
+            <button type="button" className="btn btn-secondary" onClick={closeTour}>Lewati</button>
+            <div className="tour-actions-group">
+              <button type="button" className="btn btn-secondary" onClick={previousTourStep} disabled={activeTourStep === 0}>Kembali</button>
+              <button type="button" className="btn btn-primary" onClick={nextTourStep}>
+                {activeTourStep === tourSteps.length - 1 ? 'Selesai' : 'Lanjut'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* NOTIFICATION CONTAINER */}
       <div className="notification-container">
         {toastNotifications.map(notif => {
@@ -2040,4 +2559,22 @@ function MenuItem({ icon, label, active, onClick }) {
   );
 }
 
+function MenuGroup({ id, icon, label, open, active, onToggle, children }) {
+  return (
+    <div className="menu-group">
+      <button type="button" className={`menu-group-trigger ${active ? 'active' : ''}`} onClick={() => onToggle(id)}>
+        {icon}
+        <span className="menu-group-label">{label}</span>
+        <ChevronDown size={16} className={`menu-group-chevron ${open ? 'open' : ''}`} />
+      </button>
+      <div className={`menu-group-items ${open ? 'open' : ''}`}>
+        <div className="menu-group-items-inner">
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default App;
+

@@ -43,8 +43,8 @@ const User = db.define('User', {
         }
     },
     role: {
-        type: DataTypes.ENUM('admin', 'user', 'customer', 'supplier', 'owner', 'manager'),
-        defaultValue: 'user',
+        type: DataTypes.ENUM('admin', 'customer', 'supplier'),
+        defaultValue: 'customer',
         allowNull: false
     },
     status: {
@@ -54,6 +54,18 @@ const User = db.define('User', {
     },
     profilePhoto: {
         type: DataTypes.STRING,
+        allowNull: true
+    },
+    company: {
+        type: DataTypes.STRING,
+        allowNull: true
+    },
+    address: {
+        type: DataTypes.TEXT,
+        allowNull: true
+    },
+    joinedAt: {
+        type: DataTypes.DATEONLY,
         allowNull: true
     },
     passwordResetToken: {

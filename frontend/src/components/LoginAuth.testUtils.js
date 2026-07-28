@@ -33,7 +33,7 @@ export const mockSuccessLogin = () => {
       user: {
         id: 1,
         email: 'test@example.com',
-        role: 'user',
+        role: 'customer',
         profilePhoto: 'https://example.com/photo.jpg'
       }
     }
