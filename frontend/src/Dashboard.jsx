@@ -811,14 +811,14 @@ const dashboardStyles = `
   .dash-card {
     background: var(--bg-card);
     border: 1px solid var(--border-card);
-    border-radius: 20px;
-    padding: 24px;
+    border-radius: 8px;
+    padding: 20px;
     box-shadow: var(--shadow-sm);
     transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
     height: 100%;
   }
   .dash-card:hover {
-    transform: translateY(-3px);
+    transform: none;
     box-shadow: var(--shadow-md);
   }
 
@@ -829,7 +829,7 @@ const dashboardStyles = `
     align-items: center;
     background: var(--bg-card);
     border: 1px solid var(--border-card);
-    border-radius: 20px;
+    border-radius: 8px;
     padding: 20px;
     box-shadow: var(--shadow-sm);
   }
@@ -855,9 +855,9 @@ const dashboardStyles = `
   }
 
   .quick-action-btn {
-    min-height: 72px;
+    min-height: 66px;
     border: 1px solid var(--border-card);
-    border-radius: 16px;
+    border-radius: 8px;
     background: var(--bg-secondary);
     color: var(--text-strong);
     display: grid;
@@ -871,7 +871,7 @@ const dashboardStyles = `
   }
 
   .quick-action-btn:hover {
-    transform: translateY(-2px);
+    transform: none;
     border-color: var(--quick-tone);
     box-shadow: var(--shadow-md);
   }
@@ -879,7 +879,7 @@ const dashboardStyles = `
   .quick-action-btn span {
     width: 36px;
     height: 36px;
-    border-radius: 12px;
+    border-radius: 8px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -893,9 +893,9 @@ const dashboardStyles = `
   }
 
   .welcome-banner {
-    background: linear-gradient(135deg, var(--primary), var(--primary-hover));
-    border-radius: 24px;
-    padding: 32px;
+    background: linear-gradient(135deg, #0f766e, #0e7490);
+    border-radius: 8px;
+    padding: 28px;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -914,7 +914,7 @@ const dashboardStyles = `
   .icon-box {
     width: 48px;
     height: 48px;
-    border-radius: 14px;
+    border-radius: 8px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -940,7 +940,7 @@ const dashboardStyles = `
     gap: 6px;
     background: var(--bg-secondary);
     padding: 6px;
-    border-radius: 16px;
+    border-radius: 8px;
     width: max-content;
     max-width: 100%;
   }
@@ -948,7 +948,7 @@ const dashboardStyles = `
   .date-filter-input {
     min-height: 36px;
     padding: 8px 12px;
-    border-radius: 12px;
+    border-radius: 8px;
     border: 1px solid var(--border-card);
     background: var(--bg-card);
     color: var(--text-strong);
@@ -964,7 +964,7 @@ const dashboardStyles = `
 
   .filter-btn {
     padding: 8px 18px;
-    border-radius: 12px;
+    border-radius: 8px;
     font-size: 0.875rem;
     font-weight: 600;
     transition: all 0.2s;
@@ -975,6 +975,39 @@ const dashboardStyles = `
     background: var(--bg-card);
     color: var(--primary);
     box-shadow: var(--shadow-sm);
+  }
+
+  .dash-card h4,
+  .quick-actions-card h4 {
+    letter-spacing: 0;
+  }
+
+  .dash-card .recharts-wrapper text {
+    font-family: inherit;
+  }
+
+  .recharts-default-tooltip {
+    border-radius: 8px !important;
+    box-shadow: var(--shadow-md) !important;
+  }
+
+  @media (max-width: 768px) {
+    .dash-card {
+      padding: 16px;
+    }
+
+    .welcome-banner {
+      padding: 22px;
+    }
+
+    .time-filter-wrap {
+      width: 100%;
+    }
+
+    .filter-btn {
+      flex: 1;
+      padding-inline: 10px;
+    }
   }
 
   .animate-shake {
